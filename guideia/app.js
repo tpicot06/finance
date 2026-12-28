@@ -1,4 +1,4 @@
-import { dist, fmtDist, fmtDur, toPois, buildCircuits, order, nearby, chunks, speakable, rankVoices, customCircuit } from './lib.js';
+import { dist, fmtDist, fmtDur, toPois, buildCircuits, order, nearby, chunks, speakable, rankVoices, customCircuit, journal, frame, spread, turn } from './lib.js';
 
 const $ = id => document.getElementById(id), L = window.L;
 // Création d'éléments sans innerHTML : les textes viennent de Wikipédia et de l'IA
@@ -36,11 +36,10 @@ const put = (s, v) => store(s, 'readwrite', o => o.put(v)), get = (s, k) => stor
   all = s => store(s, 'readonly', o => o.getAll()), del = (s, k) => store(s, 'readwrite', o => o.delete(k));
 
 /* ---------- Carte ---------- */
-const map = L.map('map', { zoomControl: false, attributionControl: true }).setView([46.6, 2.4], 6);
-map.attributionControl.setPrefix(false).setPosition('topright');
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, crossOrigin: true, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
-const poiLayer = L.layerGroup().addTo(map), routeLayer = L.layerGroup().addTo(map), trackLayer = L.layerGroup().addTo(map);
-const meMarker = L.marker([0, 0], { icon: L.divIcon({ className: 'me', iconSize: [20, 20] }), interactive: false, zIndexOffset: 1000 });
+const map = L.map('map', { zoomControl: false, attributionControl: false }).setView([46.6, 2.4], 6);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, crossOrigin: true }).addTo(map);
+const poiLayer = L.layerGroup().addTo(map), routeLayer = L.layerGroup().addTo(map), trackLayer = L.layerGroup().addTo(map), tripLayer = L.layerGroup().addTo(map);
+const meMarker = L.marker([0, 0], { icon: L.divIcon({ className: 'mk', html: '<div class="me"></div>', iconSize: [20, 20] }), interactive: false, zIndexOffset: 1000 });
 const meCircle = L.circle([0, 0], { radius: 1, weight: 0, fillColor: '#1677d2', fillOpacity: 0.12, interactive: false });
 
 /* ---------- État ---------- */
@@ -96,7 +95,7 @@ function drawPois() {
   const list = circuit ? circuit.stops : pois;
   list.forEach((p, i) => {
     const cls = ['pin', circuit && i === step && 'next', announced.has(p.id) && 'done'].filter(Boolean).join(' ');
-    L.marker([p.lat, p.lon], { title: p.title, icon: L.divIcon({ className: cls, html: `<b>${circuit ? i + 1 : ''}</b>`, iconSize: [30, 30], iconAnchor: [15, 30] }) }).on('click', () => openPoi(p)).addTo(poiLayer);
+    L.marker([p.lat, p.lon], { title: p.title, icon: L.divIcon({ className: 'mk', html: `<div class="${cls}"><b>${circuit ? i + 1 : ''}</b></div>`, iconSize: [30, 30], iconAnchor: [15, 30] }) }).on('click', () => openPoi(p)).addTo(poiLayer);
   });
 }
 
@@ -118,17 +117,18 @@ $('q').addEventListener('input', () => { if (!$('q').value) $('results').hidden 
 const GEO = { enableHighAccuracy: true, timeout: 20000, maximumAge: 3000 };
 const geoError = e => toast(e.code === 1 ? "Position refusée. Autorisez-la dans Réglages, Confidentialité, Service de localisation, Safari." : 'Position introuvable pour le moment. Réessayez à découvert.', 7000);
 const getPos = () => new Promise((ok, ko) => navigator.geolocation ? navigator.geolocation.getCurrentPosition(g => { onPos(g); ok(pos); }, ko, GEO) : ko({ code: 2 }));
-function setFollow(v) { follow = v; $('btn-locate').classList.toggle('on', v); }
+function setFollow(v) { if (!v) compassOff(); follow = v; $('btn-locate').classList.toggle('on', v); }
 let lastTick = 0;
 function onPos(g) {
   const gap = lastTick && Date.now() - lastTick > 90000; lastTick = Date.now();
   pos = { lat: g.coords.latitude, lon: g.coords.longitude, acc: g.coords.accuracy };
   meMarker.setLatLng([pos.lat, pos.lon]).addTo(map); meCircle.setLatLng([pos.lat, pos.lon]).setRadius(pos.acc).addTo(map);
+  if (cfg.transport === 'voiture' && g.coords.speed > 3 && Number.isFinite(g.coords.heading)) { gpsHeading = Date.now(); setHeading(g.coords.heading); }
   if (follow) map.setView([pos.lat, pos.lon], Math.max(map.getZoom(), cfg.transport === 'pied' ? 16 : 12));
   if (!trip) return;
   const last = trip.track.at(-1);
   if (pos.acc < 100 && (!last || dist({ lat: last[0], lon: last[1] }, pos) > Math.max(12, pos.acc / 2))) {
-    trip.track.push([+pos.lat.toFixed(5), +pos.lon.toFixed(5), Date.now(), gap ? 1 : 0]); drawTrack(trip.track); saveTrip();
+    trip.track.push([+pos.lat.toFixed(5), +pos.lon.toFixed(5), Date.now(), gap ? 1 : 0]); if (view !== 'trip') drawTrack(trip.track); saveTrip();
   }
   // En balade libre, les lieux suivent le déplacement
   const range = cfg.transport === 'pied' ? 1200 : 12000;
@@ -143,8 +143,44 @@ $('btn-locate').onclick = async () => {
 };
 map.on('dragstart', () => setFollow(false));
 map.on('contextmenu', e => { // appui long : guide à cet endroit
+  if (compass) return;
   const p = { id: null, title: 'Ce point de la carte', desc: '', lat: e.latlng.lat, lon: e.latlng.lng }; openHere(p);
 });
+
+/* ---------- Boussole : la carte tourne avec le téléphone ---------- */
+let compass = false, heading = 0, gpsHeading = 0;
+function setHeading(h) {
+  if (!compass || !Number.isFinite(h)) return;
+  const next = turn(heading, h); if (Math.abs(next - heading) < 2) return;
+  heading = next; $('mapbox').style.setProperty('--h', heading + 'deg'); $('btn-compass').firstElementChild.style.transform = `rotate(${-heading}deg)`;
+}
+function onOrient(e) {
+  if (Date.now() - gpsHeading < 8000) return; // en voiture, le cap GPS est plus fiable
+  if (e.webkitCompassHeading != null) setHeading(e.webkitCompassHeading); else if (e.absolute && e.alpha != null) setHeading(360 - e.alpha);
+}
+const ORIENT = 'ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation';
+function compassUi() {
+  $('mapbox').classList.toggle('compass', compass); $('btn-compass').classList.toggle('on', compass); $('btn-compass').setAttribute('aria-pressed', compass);
+  // carte tournée : on zoome au centre, et le glissement ramène d'abord au nord
+  map.options.touchZoom = map.options.scrollWheelZoom = map.options.doubleClickZoom = compass ? 'center' : true; map.dragging[compass ? 'disable' : 'enable'](); map.invalidateSize({ animate: false });
+}
+function compassOff() {
+  if (!compass) return; compass = false; removeEventListener(ORIENT, onOrient); heading = 0;
+  $('mapbox').style.setProperty('--h', '0deg'); $('btn-compass').firstElementChild.style.transform = ''; compassUi();
+}
+$('btn-compass').onclick = async () => {
+  if (compass) return compassOff();
+  try { // iOS demande l'accord, et seulement après un geste
+    if (window.DeviceOrientationEvent?.requestPermission && await DeviceOrientationEvent.requestPermission() !== 'granted') return toast('Boussole refusée. Fermez puis rouvrez GuideIA pour l’autoriser.', 6000);
+  } catch { return toast('La boussole n’est pas disponible ici.'); }
+  if (view === 'trip' || view === 'book') { view = 'home'; renderHome(); }
+  compass = true; compassUi(); addEventListener(ORIENT, onOrient); setFollow(true);
+  if (pos) map.setView([pos.lat, pos.lon], Math.max(map.getZoom(), cfg.transport === 'pied' ? 17 : 13), { animate: false }); else getPos().catch(geoError);
+};
+let drag0 = null;
+$('mapbox').addEventListener('touchstart', e => { drag0 = e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
+$('mapbox').addEventListener('touchmove', e => { if (compass && drag0 && e.touches.length === 1 && Math.hypot(e.touches[0].clientX - drag0[0], e.touches[0].clientY - drag0[1]) > 14) { drag0 = null; setFollow(false); } }, { passive: true });
+
 function proximity() {
   if (!trip || !pos) return;
   const p = nearby(pos, circuit ? circuit.stops : pois, announced, cfg.transport); if (!p) return;
@@ -165,7 +201,7 @@ async function keepAwake() {
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState === 'hidden') { saveTrip(true); return; }
   if (!trip) return;
-  keepAwake(); startWatch(); setFollow(true); // réveil : on se repositionne et on reprend le guide
+  keepAwake(); startWatch(); if (view !== 'trip') setFollow(true); // réveil : on se repositionne et on reprend le guide
   try { await getPos(); } catch {}
 });
 
@@ -233,7 +269,7 @@ async function context(place, here) {
   return `${here ? 'Le visiteur est exactement ici' : 'Point choisi sur la carte'} : ${place.lat.toFixed(5)}, ${place.lon.toFixed(5)}${place.acc ? ` (précision ${Math.round(place.acc)} m)` : ''}.\nLieux les plus proches :\n${near.map(p => `- ${p.title}, à ${fmtDist(p.d)} : ${p.desc}`).join('\n') || '(aucun lieu documenté)'}\n\n${texts.join('\n\n')}\n\nDis-lui où il se trouve et raconte cet endroit.`;
 }
 
-function openPoi(p, start) { guide?.abort?.abort(); voice.stop(); guide = { place: p, text: '', key: `${p.id}-${cfg.transport}` }; view = 'guide'; renderGuide(); setFollow(false); map.panTo([p.lat, p.lon]); if (start) tell(); else get('guides', guide.key).then(g => { if (g && guide.key === g.id && !guide.text) { guide.text = g.text; voice.reset(); voice.list = chunks(g.text, true); voice.done = true; renderGuide(); } }).catch(() => {}); }
+function openPoi(p, start) { guide?.abort?.abort(); voice.stop(); guide = { place: p, text: '', key: `${p.id}-${cfg.transport}` }; view = 'guide'; renderGuide(); if (!start) { setFollow(false); map.panTo([p.lat, p.lon]); } if (start) tell(); else get('guides', guide.key).then(g => { if (g && guide.key === g.id && !guide.text) { guide.text = g.text; voice.reset(); voice.list = chunks(g.text, true); voice.done = true; renderGuide(); } }).catch(() => {}); }
 function openHere(p, here, start, photo) { guide?.abort?.abort(); voice.stop(); guide = { place: p, here, text: '', photo, key: null }; view = 'guide'; renderGuide(); if (start) tell(); }
 
 async function tell(fresh) {
@@ -345,8 +381,8 @@ function forgetCustom(c) { cfg.perso = cfg.perso.filter(x => x.id !== c.id); cir
 
 /* ---------- Écrans ---------- */
 let shown;
-const show = (...kids) => { const k = view + (guide?.place.title || ''); if (k !== shown) $('sheet').scrollTop = 0; shown = k; $('sheet-body').replaceChildren(...kids.filter(Boolean)); };
-const back = () => el('button', { className: 'back', type: 'button', textContent: '‹ Retour', onclick: () => { guide?.abort?.abort(); voice.stop(); guide = null; view = 'home'; if (!trip) trackLayer.clearLayers(); renderHome(); } });
+const show = (...kids) => { if (shown?.startsWith('trip') && view !== 'trip') leaveTrip(); const k = view + (guide?.place.title || ''); if (k !== shown) $('sheet').scrollTop = 0; shown = k; $('sheet-body').replaceChildren(...kids.filter(Boolean)); };
+const back = () => el('button', { className: 'back', type: 'button', textContent: '‹ Retour', onclick: () => { guide?.abort?.abort(); voice.stop(); guide = null; view = 'home'; renderHome(); } });
 const poiRow = (p, n) => el('li', {}, el('button', { type: 'button', className: announced.has(p.id) ? 'done' : '', onclick: () => openPoi(p) }, n ? el('i', { textContent: n }) : null, el('span', {}, el('b', { textContent: p.title }), el('small', { textContent: [pos && dist(pos, p) < 100000 ? fmtDist(dist(pos, p)) : '', p.why || p.desc].filter(Boolean).join(', ') }))));
 function renderHome() {
   if (loading) return show(el('h1', { textContent: center.name }), el('p', { textContent: cfg.transport === 'voiture' ? 'Je cherche les lieux à 25 km à la ronde…' : 'Je cherche les lieux à voir…' }));
@@ -405,13 +441,33 @@ $('btn-book').onclick = async () => {
   show(back(), el('h1', { textContent: 'Carnet' }), trips.length ? null : el('p', { textContent: 'Vos visites apparaîtront ici, avec le trajet et les photos. Tout reste sur ce téléphone.' }),
     el('ul', { className: 'list' }, ...trips.map(t => el('li', {}, el('button', { type: 'button', onclick: () => openTrip(t) }, el('span', {}, el('b', { textContent: t.title + (trip?.id === t.id ? ' (en cours)' : '') }), el('small', { textContent: `${day(t.start)}, ${fmtDist(trackLen(t))}, ${t.visits.length} lieux, ${t.photos.length} photos` })))))));
 };
+function zoomPhoto(p) {
+  const d = $('zoom'), i = d.querySelector('img'), u = URL.createObjectURL(p.blob); i.src = u; i.alt = p.label || 'Photo';
+  d.querySelector('p').textContent = [p.label, new Date(p.id).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })].filter(Boolean).join(', ');
+  d.onclose = () => URL.revokeObjectURL(u); d.showModal();
+}
+$('zoom').onclick = () => $('zoom').close();
+const picture = p => { const i = el('img', { alt: p.label || 'Photo', src: URL.createObjectURL(p.blob) }); i.onload = () => URL.revokeObjectURL(i.src); return i; };
+function leaveTrip() { // retour à la carte de visite
+  tripLayer.clearLayers(); poiLayer.addTo(map); routeLayer.addTo(map); trip ? drawTrack(trip.track) : trackLayer.clearLayers();
+}
 async function openTrip(t) {
-  view = 'trip'; guide = null; setFollow(false); drawTrack(t.track);
-  if (t.track.length > 1) map.fitBounds(t.track.map(p => [p[0], p[1]]), { paddingTopLeft: [30, 150], paddingBottomRight: [30, 40] });
-  const photos = (await Promise.all(t.photos.map(id => get('photos', id)))).filter(Boolean), card = await tripCard(t);
-  const files = [new File([card], 'trajet.png', { type: 'image/png' }), ...photos.slice(0, 9).map((p, i) => new File([p.blob], `photo-${i + 1}.jpg`, { type: 'image/jpeg' }))];
-  const plain = `${t.title}, ${day(t.start)}\n${fmtDist(trackLen(t))} parcourus${t.visits.length ? '\nÀ voir : ' + t.visits.map(v => v.title).join(', ') : ''}`;
-  const area = el('textarea', { id: 'recap', rows: 7, value: t.recap || plain, 'aria-label': 'Résumé à partager', onchange: () => { t.recap = area.value; put('trips', t).catch(() => {}); } });
+  view = 'trip'; guide = null; setFollow(false);
+  const photos = (await Promise.all(t.photos.map(id => get('photos', id).catch(() => null)))).filter(Boolean), steps = journal(t.visits, photos);
+  if (view !== 'trip') return;
+  // La carte devient celle de la visite : trajet, étapes et photos à leur place
+  poiLayer.remove(); routeLayer.remove(); tripLayer.clearLayers(); drawTrack(t.track);
+  const goTo = n => { const li = $('step-' + n); li?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  steps.forEach((s, n) => {
+    if (s.lat == null) return;
+    const html = s.photos.length ? el('div', { className: 'snap' }, picture(s.photos[0]), el('b', { textContent: n + 1 }), s.photos.length > 1 && el('i', { textContent: '+' + (s.photos.length - 1) })) : el('div', { className: 'pin' }, el('b', { textContent: n + 1 }));
+    L.marker([s.lat, s.lon], { title: s.title, zIndexOffset: s.photos.length ? 500 : 0, icon: L.divIcon({ className: 'mk', html, iconSize: s.photos.length ? [58, 58] : [30, 30], iconAnchor: s.photos.length ? [29, 64] : [15, 30] }) }).on('click', () => goTo(n)).addTo(tripLayer);
+  });
+  const every = [...t.track.map(p => [p[0], p[1]]), ...steps.filter(s => s.lat != null).map(s => [s.lat, s.lon])];
+  if (every.length) map.fitBounds(every, { paddingTopLeft: [36, 180], paddingBottomRight: [36, 14], maxZoom: 17 });
+
+  const plain = `${t.title}, ${day(t.start)}\n${fmtDist(trackLen(t))} parcourus${t.visits.length ? '\nÀ voir : ' + [...new Set(t.visits.map(v => v.title))].join(', ') : ''}`;
+  const area = el('textarea', { id: 'recap', rows: 5, value: t.recap || plain, 'aria-label': 'Résumé à partager', onchange: () => { t.recap = area.value; put('trips', t).catch(() => {}); } });
   const write = el('button', { textContent: 'Faire écrire par Claude', onclick: async () => {
     write.disabled = true; write.textContent = 'Claude écrit…';
     try {
@@ -420,30 +476,55 @@ async function openTrip(t) {
     } catch (e) { toast(e.message); }
     write.disabled = false; write.textContent = 'Faire réécrire par Claude';
   } });
-  if (view !== 'trip') return;
-  show(back(), el('h1', { textContent: t.title }), el('p', { className: 'sub', textContent: `${day(t.start)}, ${fmtDist(trackLen(t))}${t.end ? ', ' + fmtDur((t.end - t.start) / 1000) : ''}` }), area,
-    el('div', { className: 'actions' }, el('button', { className: 'main', textContent: 'Partager', onclick: async () => {
-      const data = { text: area.value, files };
-      try { if (navigator.canShare?.(data)) await navigator.share(data); else if (navigator.share) await navigator.share({ text: area.value }); else { await navigator.clipboard.writeText(area.value); toast('Résumé copié.'); } } catch (e) { if (e.name !== 'AbortError') toast('Partage impossible ici.'); }
-    } }), cfg.key && write),
-    el('div', { className: 'photos' }, ...photos.map(p => { const i = el('img', { alt: p.label || 'Photo', src: URL.createObjectURL(p.blob) }); i.onload = () => URL.revokeObjectURL(i.src); return i; })),
-    el('ul', { className: 'list' }, ...t.visits.map(v => el('li', {}, el('details', {}, el('summary', { textContent: v.title }), ...v.text.split(/\n+/).map(s => el('p', { textContent: s })))))),
+  let files = [];
+  const share = el('button', { className: 'main', textContent: 'Préparation…', disabled: true, onclick: async () => {
+    const data = { text: area.value, files };
+    try { if (navigator.canShare?.(data)) await navigator.share(data); else if (navigator.share) await navigator.share({ text: area.value }); else { await navigator.clipboard.writeText(area.value); toast('Résumé copié.'); } } catch (e) { if (e.name !== 'AbortError') toast('Partage impossible ici.'); }
+  } });
+  const cardBox = el('div', { id: 'card' }, el('p', { className: 'wait', textContent: 'Je dessine votre carte souvenir…' }));
+  const hour = x => new Date(x).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  show(back(), el('h1', { textContent: t.title }), el('p', { className: 'sub', textContent: `${day(t.start)}, ${fmtDist(trackLen(t))}${t.end ? ', ' + fmtDur((t.end - t.start) / 1000) : ''}, ${photos.length} photo${photos.length > 1 ? 's' : ''}` }),
+    el('ol', { className: 'journal' }, ...steps.map((s, n) => el('li', { id: 'step-' + n },
+      el('button', { type: 'button', className: 'step', onclick: () => { if (s.lat != null) map.setView([s.lat, s.lon], 17); $('sheet').scrollTo({ top: $('step-' + n).offsetTop - 12, behavior: 'smooth' }); } }, el('i', { textContent: n + 1 }), el('span', {}, el('b', { textContent: s.title }), el('small', { textContent: hour(s.t) }))),
+      s.photos.length ? el('div', { className: 'strip' }, ...s.photos.map(p => el('button', { type: 'button', 'aria-label': 'Agrandir la photo', onclick: () => zoomPhoto(p) }, picture(p)))) : null,
+      s.text && el('details', {}, el('summary', { textContent: 'Relire le récit' }), ...s.text.split(/\n+/).map(x => el('p', { textContent: x })))))),
+    el('h2', { textContent: 'À partager' }), cardBox, area, el('div', { className: 'actions' }, share, cfg.key && write),
     trip?.id !== t.id && el('button', { className: 'link', textContent: 'Supprimer cette visite', onclick: async e => {
       if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Confirmer la suppression'; return; }
-      for (const id of t.photos) await del('photos', id); await del('trips', t.id); trackLayer.clearLayers(); $('btn-book').click();
+      for (const id of t.photos) await del('photos', id); await del('trips', t.id); $('btn-book').click();
     } }));
+  let card = null; try { card = await tripCard(t, steps); } catch {}
+  files = [card && new File([card], 'carte.jpg', { type: 'image/jpeg' }), ...photos.slice(0, 9).map((p, i) => new File([p.blob], `photo-${i + 1}.jpg`, { type: 'image/jpeg' }))].filter(Boolean);
+  cardBox.replaceChildren(card ? picture({ blob: card, label: 'Carte souvenir du trajet' }) : el('p', { className: 'err', textContent: 'La carte n’a pas pu être dessinée. Vos photos seront quand même partagées.' }));
+  share.disabled = false; share.textContent = 'Partager';
 }
-function tripCard(t) { // image du trajet, dessinée sans fond de carte
-  const c = el('canvas', { width: 1080, height: 1080 }), x = c.getContext('2d'); x.fillStyle = '#0d3b4f'; x.fillRect(0, 0, 1080, 1080);
-  const pts = t.track.map(p => [p[1] * Math.cos(p[0] * Math.PI / 180), -p[0]]), vs = t.visits.map(v => [v.lon * Math.cos(v.lat * Math.PI / 180), -v.lat]), every = [...pts, ...vs];
-  if (every.length) {
-    const xs = every.map(p => p[0]), ys = every.map(p => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0, k = 760 / Math.max(w, h, 1e-5);
-    const at = p => [540 + (p[0] - x0 - w / 2) * k, 610 + (p[1] - y0 - h / 2) * k];
-    x.strokeStyle = '#ffb59e'; x.lineWidth = 12; x.lineJoin = x.lineCap = 'round'; x.beginPath(); pts.forEach((p, i) => x[i ? 'lineTo' : 'moveTo'](...at(p))); x.stroke();
-    x.fillStyle = '#fff'; vs.forEach(p => { x.beginPath(); x.arc(...at(p), 16, 0, 7); x.fill(); });
+const loadImg = (src, cors) => new Promise((ok, ko) => { const i = new Image(); if (cors) i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = ko; i.src = src; });
+// Image souvenir : fond OpenStreetMap, trajet, étapes et photos reliées à leur endroit
+async function tripCard(t, steps) {
+  const W = 1080, H = 1350, c = el('canvas', { width: W, height: H }), x = c.getContext('2d'), placed = steps.filter(s => s.lat != null);
+  const pts = [...t.track.map(p => ({ lat: p[0], lon: p[1] })), ...placed]; if (!pts.length) return null;
+  const f = frame(pts, { x: 150, y: 330, w: W - 300, h: H - 520 }), n = 2 ** f.z; x.fillStyle = '#e6f1f4'; x.fillRect(0, 0, W, H);
+  const jobs = [];
+  for (let i = Math.floor(-f.ox / f.tile); i * f.tile + f.ox < W; i++) for (let j = Math.floor(-f.oy / f.tile); j * f.tile + f.oy < H; j++) {
+    if (j < 0 || j >= n) continue;
+    jobs.push(loadImg(`https://tile.openstreetmap.org/${f.z}/${((i % n) + n) % n}/${j}.png`, true).then(im => x.drawImage(im, Math.floor(i * f.tile + f.ox), Math.floor(j * f.tile + f.oy), Math.ceil(f.tile) + 1, Math.ceil(f.tile) + 1)).catch(() => {}));
   }
-  x.fillStyle = '#fff'; x.font = '700 68px -apple-system,system-ui,sans-serif'; x.fillText(t.title, 60, 110, 960); x.font = '38px -apple-system,system-ui,sans-serif'; x.fillText(`${day(t.start)}, ${fmtDist(trackLen(t))}`, 60, 168, 960);
-  return new Promise(ok => c.toBlob(ok, 'image/png'));
+  await Promise.all(jobs);
+  x.lineJoin = x.lineCap = 'round';
+  for (const [col, w] of [['#fff', 16], ['#e4572e', 9]]) { x.strokeStyle = col; x.lineWidth = w; x.beginPath(); t.track.forEach((p, i) => x[i ? 'lineTo' : 'moveTo'](...f.at(p[0], p[1]))); x.stroke(); }
+  const pics = placed.filter(s => s.photos.length).slice(0, 8), size = pics.length > 5 ? 200 : 240, anchors = pics.map(s => f.at(s.lat, s.lon)), spots = spread(anchors, size, { x: 24, y: 200, w: W - 48, h: H - 260 });
+  x.strokeStyle = '#0d3b4f'; x.lineWidth = 5; spots.forEach((s, i) => { x.beginPath(); x.moveTo(...anchors[i]); x.lineTo(...s); x.stroke(); });
+  const badge = (px, py, k) => { x.beginPath(); x.arc(px, py, 24, 0, 7); x.fillStyle = '#0d3b4f'; x.fill(); x.lineWidth = 5; x.strokeStyle = '#fff'; x.stroke(); x.fillStyle = '#fff'; x.font = '700 26px -apple-system,system-ui,sans-serif'; x.textAlign = 'center'; x.fillText(k, px, py + 9); x.textAlign = 'left'; };
+  placed.forEach(s => badge(...f.at(s.lat, s.lon), steps.indexOf(s) + 1));
+  for (const [i, s] of pics.entries()) {
+    const u = URL.createObjectURL(s.photos[0].blob), im = await loadImg(u), [cx, cy] = spots[i], q = Math.min(im.naturalWidth, im.naturalHeight), h = size / 2;
+    x.save(); x.shadowColor = '#0008'; x.shadowBlur = 18; x.shadowOffsetY = 6; x.fillStyle = '#fff'; x.fillRect(cx - h, cy - h, size, size); x.restore();
+    x.drawImage(im, (im.naturalWidth - q) / 2, (im.naturalHeight - q) / 2, q, q, cx - h + 9, cy - h + 9, size - 18, size - 18); URL.revokeObjectURL(u); badge(cx - h + 14, cy - h + 14, steps.indexOf(s) + 1);
+  }
+  x.fillStyle = '#0d3b4f'; x.fillRect(0, 0, W, 170); x.fillStyle = '#fff'; x.font = '700 64px -apple-system,system-ui,sans-serif'; x.fillText(t.title, 44, 84, W - 88);
+  x.font = '34px -apple-system,system-ui,sans-serif'; x.fillText(`${day(t.start)}, ${fmtDist(trackLen(t))}`, 44, 136, W - 88);
+  x.font = '24px -apple-system,system-ui,sans-serif'; const cr = '© les contributeurs d’OpenStreetMap', cw = x.measureText(cr).width; x.fillStyle = '#ffffffd9'; x.fillRect(W - cw - 28, H - 42, cw + 28, 42); x.fillStyle = '#10252e'; x.fillText(cr, W - cw - 14, H - 13);
+  return new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.9));
 }
 
 /* ---------- Réglages ---------- */

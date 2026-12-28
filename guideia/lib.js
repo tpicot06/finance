@@ -128,3 +128,56 @@ export function customCircuit(raw, pool) {
   const o = order(stops.slice(0, 15), null);
   return { id: 'perso-' + Date.now(), custom: true, name: String(d.name || 'Circuit sur mesure').slice(0, 80), intro: String(d.intro || ''), stops: o, len: pathLen(o) * 1.3 };
 }
+
+/* ---------- Carnet et image souvenir ---------- */
+// Regroupe les éléments pris au même endroit (à moins de m mètres du premier)
+export function groupNear(items, m) {
+  const out = [];
+  for (const it of items) { if (it.lat == null) continue; const g = out.find(g => dist(g, it) <= m); g ? g.items.push(it) : out.push({ lat: it.lat, lon: it.lon, items: [it] }); }
+  return out;
+}
+// Journal d'une visite : lieux racontés et photos, dans l'ordre, chaque photo rattachée au lieu le plus proche
+export function journal(visits, photos) {
+  const steps = [], loose = [];
+  for (const v of visits) { // un lieu raconté deux fois ne fait qu'une étape
+    const same = steps.find(s => s.title === v.title && dist(s, v) < 150);
+    if (same) same.text += '\n' + v.text; else steps.push({ title: v.title, lat: v.lat, lon: v.lon, t: v.t, text: v.text, photos: [] });
+  }
+  for (const p of photos) {
+    const best = p.lat == null ? null : steps.map(s => [dist(s, p), s]).sort((a, b) => a[0] - b[0])[0];
+    if (best && best[0] < 150) best[1].photos.push(p); else loose.push(p);
+  }
+  for (const g of groupNear(loose, 60)) steps.push({ title: g.items.find(p => p.label)?.label || 'En chemin', lat: g.lat, lon: g.lon, t: g.items[0].id, text: '', photos: g.items });
+  const lost = loose.filter(p => p.lat == null);
+  if (lost.length) steps.push({ title: 'Sans position', t: lost[0].id, text: '', photos: lost });
+  return steps.sort((a, b) => a.t - b.t);
+}
+export const mercator = (lat, lon, z) => { const n = 256 * 2 ** z, s = Math.sin(lat * Math.PI / 180); return [(lon + 180) / 360 * n, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n]; };
+// Cadrage : zoom, échelle et origine pour faire tenir les points dans une boîte de l'image
+export function frame(points, box, maxZoom = 17) {
+  const w = points.map(p => mercator(p.lat, p.lon, 0)), xs = w.map(p => p[0]), ys = w.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const zf = Math.min(maxZoom, Math.log2(Math.min(box.w / Math.max(x1 - x0, 1e-9), box.h / Math.max(y1 - y0, 1e-9)))), z = Math.max(1, Math.round(zf)), k = 2 ** zf;
+  const ox = box.x + box.w / 2 - (x0 + x1) / 2 * k, oy = box.y + box.h / 2 - (y0 + y1) / 2 * k;
+  return { z, tile: 256 * k / 2 ** z, ox, oy, at: (lat, lon) => { const m = mercator(lat, lon, 0); return [m[0] * k + ox, m[1] * k + oy]; } };
+}
+// Écarte les vignettes pour qu'elles ne se recouvrent pas, sans sortir de la boîte
+export function spread(cards, size, box) {
+  const c = cards.map(([x, y], i) => ({ x: x + Math.cos(i * 2.4) * size * 0.9, y: y - size * 0.8 + Math.sin(i * 2.4) * size * 0.3 }));
+  const clamp = p => { p.x = Math.min(box.x + box.w - size / 2, Math.max(box.x + size / 2, p.x)); p.y = Math.min(box.y + box.h - size / 2, Math.max(box.y + size / 2, p.y)); };
+  c.forEach(clamp);
+  for (let n = 0; n < 300; n++) {
+    let moved = false;
+    for (let i = 0; i < c.length; i++) for (let j = i + 1; j < c.length; j++) {
+      const dx = c[j].x - c[i].x || 0.1, dy = c[j].y - c[i].y || 0.1, ax = size * 1.06 - Math.abs(dx), ay = size * 1.06 - Math.abs(dy);
+      if (ax <= 0 || ay <= 0) continue;
+      moved = true;
+      if (ax < ay) { const s = Math.sign(dx) * ax / 2; c[i].x -= s; c[j].x += s; } else { const s = Math.sign(dy) * ay / 2; c[i].y -= s; c[j].y += s; }
+      clamp(c[i]); clamp(c[j]);
+    }
+    if (!moved) break;
+  }
+  return c.map(p => [p.x, p.y]);
+}
+// Cap continu : évite le tour complet quand on passe de 359° à 1°
+export const turn = (from, to) => from + ((to - from) % 360 + 540) % 360 - 180;
