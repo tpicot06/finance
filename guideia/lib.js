@@ -115,3 +115,16 @@ export const rankVoices = list => {
   const score = v => (/premium/i.test(v.name + v.voiceURI) ? 40 : /enhanced|améliorée|natural|neural|siri/i.test(v.name + v.voiceURI) ? 30 : 0) + (/audrey|aurélie|aurelie|google/i.test(v.name) ? 8 : /thomas|marie/i.test(v.name) ? 6 : 0) + (/^fr[-_]FR/i.test(v.lang) ? 5 : 0) - (ROBOT.test(v.name + v.voiceURI) ? 20 : 0);
   return list.filter(v => /^fr/i.test(v.lang)).sort((a, b) => score(b) - score(a));
 };
+
+// Circuit proposé par Claude : on ne garde que des lieux réellement connus, sans doublon
+export function customCircuit(raw, pool) {
+  let d; try { d = JSON.parse(raw); } catch { return null; }
+  const byId = new Map(pool.map(p => [p.id, p])), seen = new Set(), stops = [];
+  for (const s of Array.isArray(d?.stops) ? d.stops : []) {
+    const p = byId.get(Number(s?.id)); if (!p || seen.has(p.id)) continue;
+    seen.add(p.id); stops.push({ ...p, why: String(s.why || '') });
+  }
+  if (stops.length < 2) return null;
+  const o = order(stops.slice(0, 15), null);
+  return { id: 'perso-' + Date.now(), custom: true, name: String(d.name || 'Circuit sur mesure').slice(0, 80), intro: String(d.intro || ''), stops: o, len: pathLen(o) * 1.3 };
+}

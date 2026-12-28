@@ -1,6 +1,6 @@
 // node guideia/tests.mjs
 import assert from 'node:assert/strict';
-import { dist, toPois, order, pathLen, buildCircuits, nearby, sentences, chunks, speakable, rankVoices } from './lib.js';
+import { dist, toPois, order, pathLen, buildCircuits, nearby, sentences, chunks, speakable, rankVoices, customCircuit } from './lib.js';
 const pg = (pageid, title, description, lat, lon, length = 9000) => ({ pageid, title, description, length, coordinates: [{ lat, lon }] });
 const pages = [
   pg(1, 'La Rochelle', 'ville et commune française du département de la Charente-Maritime', 46.16, -1.151, 200000),
@@ -24,4 +24,7 @@ assert.equal(full.join(' '), long.trim());
 assert.equal(speakable('La tour (en latin turris) date de 1345[2], dit-on.'), 'La tour date de 1345, dit-on.');
 const v = (name, lang = 'fr-FR') => ({ name, lang, voiceURI: name });
 assert.deepEqual(rankVoices([v('Eddy'), v('Amélie', 'fr-CA'), v('Samantha', 'en-US'), v('Thomas'), v('Audrey (premium)')]).map(x => x.name), ['Audrey (premium)', 'Thomas', 'Amélie', 'Eddy']);
+const cc = customCircuit(JSON.stringify({ name: 'Test', intro: '', stops: [{ id: 2, why: 'a' }, { id: 999, why: 'inventé' }, { id: 6, why: 'b' }, { id: 2, why: 'doublon' }] }), walk);
+assert.deepEqual(cc.stops.map(p => p.id).sort(), [2, 6]); assert.equal(cc.stops.find(p => p.id === 2).why, 'a');
+assert.equal(customCircuit('{"stops":[{"id":999}]}', walk), null); assert.equal(customCircuit('pas du json', walk), null); assert.equal(customCircuit('null', walk), null);
 console.log('ok');
