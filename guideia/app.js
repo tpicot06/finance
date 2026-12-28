@@ -183,7 +183,8 @@ const voice = {
     if (run !== this.run || !this.playing) return;
     if (this.i >= this.list.length) { if (this.done) { this.playing = false; voiceUi(); } else setTimeout(() => this.next(run), 250); return; }
     const u = new SpeechSynthesisUtterance(speakable(this.list[this.i])); u.lang = 'fr-FR'; u.rate = cfg.rate;
-    const fr = rankVoices(speechSynthesis.getVoices()); u.voice = fr.find(v => v.voiceURI === cfg.voice) || fr[0] || null; if (u.voice) u.lang = u.voice.lang;
+    const fr = rankVoices(speechSynthesis.getVoices()); u.voice = cfg.voice === 'ios' ? null : fr.find(v => v.voiceURI === cfg.voice) || fr[0] || null; // sans voix imposée, l'iPhone prend la sienne
+    if (u.voice) u.lang = u.voice.lang;
     u.onend = () => { if (run === this.run) { this.i++; this.next(run); } };
     u.onerror = e => { if (run !== this.run) return; if (e.error === 'not-allowed') { this.playing = false; voiceUi(); toast('Touchez « Écouter » pour lancer la voix.'); } else { this.i++; this.next(run); } };
     this.u = u; speechSynthesis.speak(u);
@@ -425,7 +426,7 @@ function renderSettings() {
     chk('auto', 'auto', 'Lancer le récit tout seul à l’approche', 'Décoché, je vous préviens et vous choisissez. Chaque nouveau récit est facturé par Claude.'),
     el('label', {}, 'Nombre de lieux sur la carte', sel('count', 'count', [[10, '10'], [20, '20'], [30, '30']], true)),
     el('h2', { textContent: 'Voix' }),
-    el('label', {}, 'Voix du guide', sel('voice', 'voice', [['', 'Automatique (la meilleure trouvée)'], ...rankVoices(window.speechSynthesis?.getVoices() || []).map(v => [v.voiceURI, v.name])])),
+    el('label', {}, 'Voix du guide', sel('voice', 'voice', [['', 'Automatique (la meilleure trouvée)'], ['ios', 'Voix par défaut de l’iPhone'], ...rankVoices(window.speechSynthesis?.getVoices() || []).map(v => [v.voiceURI, v.name])])),
     el('label', {}, 'Débit', sel('rate', 'rate', [[0.9, 'Posé'], [1, 'Normal'], [1.1, 'Rapide']], true)),
     el('button', { className: 'main', textContent: 'Essayer la voix', onclick: () => { voice.reset(); voice.list = ['Bienvenue à La Rochelle. Levez les yeux : ces deux tours gardent l’entrée du Vieux-Port depuis le Moyen Âge.']; voice.done = true; voice.play(); } }),
     el('p', { className: 'src', textContent: 'Pour une voix plus naturelle sur iPhone : Réglages, Accessibilité, puis lecture du contenu, Voix, Français. Téléchargez une voix « améliorée » ou « premium », puis rouvrez GuideIA.' }),
@@ -444,4 +445,8 @@ function renderSettings() {
 /* ---------- Démarrage ---------- */
 segUi(); renderHome();
 window.speechSynthesis?.getVoices();
+window.speechSynthesis?.addEventListener?.('voiceschanged', () => { // la liste peut arriver après l'ouverture des réglages
+  const s = $('voice'); if (!s) return;
+  for (const v of rankVoices(speechSynthesis.getVoices())) if (![...s.options].some(o => o.value === v.voiceURI)) s.add(new Option(v.name, v.voiceURI, false, v.voiceURI === cfg.voice));
+});
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
