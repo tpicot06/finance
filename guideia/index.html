@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.anthropic.com https://fr.wikipedia.org https://routing.openstreetmap.de https://tile.openstreetmap.org; img-src 'self' blob: data: https://tile.openstreetmap.org; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>GuideIA</title>
+<meta name="description" content="Votre guide touristique de poche, sur une carte.">
+<meta name="theme-color" content="#0d3b4f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="GuideIA">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map" aria-label="Carte"></div>
+
+<header>
+  <form id="search" role="search">
+    <input id="q" type="search" placeholder="Ville, village, région…" aria-label="Chercher un lieu" autocomplete="off" enterkeyhint="search">
+    <button type="button" id="btn-settings" aria-label="Réglages">⚙︎</button>
+  </form>
+  <ul id="results" hidden></ul>
+  <div class="row">
+    <div class="seg" id="seg-transport" role="group" aria-label="Déplacement">
+      <button data-v="pied">À pied</button><button data-v="voiture">En voiture</button>
+    </div>
+    <div class="seg" id="seg-mode" role="group" aria-label="Mode de visite">
+      <button data-v="libre">Libre</button><button data-v="circuit">Circuit</button>
+    </div>
+  </div>
+  <div id="banner" role="status" hidden><span></span><button type="button">Écouter</button></div>
+</header>
+
+<button id="btn-locate" class="round" aria-label="Me recentrer">◎</button>
+
+<section id="sheet" aria-live="off">
+  <div id="sheet-body"></div>
+</section>
+
+<nav>
+  <button id="btn-visit">Démarrer la visite</button>
+  <button id="btn-go">GO</button>
+  <button id="btn-photo">Photo</button>
+  <button id="btn-book">Carnet</button>
+</nav>
+<input id="file" type="file" accept="image/*" capture="environment" hidden>
+<div id="toast" role="status" hidden></div>
+
+<script src="vendor/leaflet.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

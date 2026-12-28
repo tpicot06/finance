@@ -1,0 +1,11 @@
+# GuideIA
+
+Guide touristique de poche sur une carte : mode libre ou circuit, à pied ou en voiture, partout en France et au-delà (selon la couverture de Wikipédia en français).
+
+- Application web statique, sans serveur ni étape de construction. Ouvrir `index.html` via HTTPS (ou `localhost`).
+- Lieux : Wikipédia. Carte : OpenStreetMap. Itinéraires : routing.openstreetmap.de. Récits : API Claude, avec la clé saisie dans les réglages.
+- La clé, les traces et les photos restent dans le navigateur. Ne jamais mettre de clé dans ce dépôt.
+- `lib.js` : calculs, testés par `node tests.mjs`. `app.js` : interface. `sw.js` : cache hors ligne.
+- `vendor/` : Leaflet 1.9.4 et `@anthropic-ai/sdk` 1.25.0 (regroupé par esbuild, format ESM).
+
+Pour migrer, copier ce dossier : il ne dépend de rien d'autre.

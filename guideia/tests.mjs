@@ -1,0 +1,21 @@
+// node guideia/tests.mjs
+import assert from 'node:assert/strict';
+import { dist, toPois, order, pathLen, buildCircuits, nearby, sentences } from './lib.js';
+const pg = (pageid, title, description, lat, lon, length = 9000) => ({ pageid, title, description, length, coordinates: [{ lat, lon }] });
+const pages = [
+  pg(1, 'La Rochelle', 'ville et commune française du département de la Charente-Maritime', 46.16, -1.151, 200000),
+  pg(2, 'Tour de la Chaîne', 'tour à La Rochelle', 46.1557, -1.1527, 54000), pg(3, 'Canton de la Rochelle-1', 'canton français', 46.16, -1.15, 22000),
+  pg(4, 'Siège de La Rochelle (1573)', 'siège (1573)', 46.16, -1.15), pg(5, 'Rue Saint-Nicolas (La Rochelle)', 'rue à La Rochelle, en France', 46.157, -1.148),
+  pg(6, 'Église Saint-Sauveur de La Rochelle', 'église située en Charente-Maritime', 46.158, -1.151, 36000), pg(2, 'Tour de la Chaîne', 'doublon', 46.1557, -1.1527),
+  { pageid: 7, title: 'Sans coordonnées' }, pg(8, 'Hôtel de ville de La Rochelle', 'mairie', 46.1597, -1.1513, 72000)];
+const walk = toPois(pages, 'pied');
+assert.deepEqual(walk.map(p => p.id), [8, 2, 6, 5]);
+assert(toPois(pages, 'voiture').some(p => p.id === 1), 'les communes comptent en voiture');
+assert(Math.abs(dist({ lat: 46, lon: -1 }, { lat: 47, lon: -1 }) - 111195) < 50);
+const line = [3, 0, 4, 1, 2].map(i => ({ id: i, lat: 46 + i / 100, lon: -1 })), o = order(line, { lat: 45.9, lon: -1 });
+assert.deepEqual(o.map(p => p.id), [0, 1, 2, 3, 4]); assert(pathLen(o) < pathLen(line)); assert.equal(order(line, null).length, 5);
+assert(buildCircuits(walk, null).length >= 1); assert.deepEqual(buildCircuits([], null), []);
+const me = { lat: 46.1557, lon: -1.1527, acc: 10 };
+assert.equal(nearby(me, walk, new Set(), 'pied').id, 2); assert.equal(nearby(me, walk, new Set([2]), 'pied'), null); assert.equal(nearby(me, walk, new Set([2]), 'voiture').id, 6 );
+assert.deepEqual(sentences('Voici M. Dupont. Il arri', false), ['Voici M. Dupont.']); assert.deepEqual(sentences('Un. Deux', true), ['Un.', 'Deux']);
+console.log('ok');

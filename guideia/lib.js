@@ -1,0 +1,101 @@
+// Fonctions pures : géographie, tri des lieux, circuits. Testées par tests.mjs.
+export function dist(a, b) { // mètres
+  const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
+  return 12742000 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+export const fmtDist = m => m < 950 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`;
+export const fmtDur = s => { const m = Math.max(1, Math.round(s / 60)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
+
+// Articles géolocalisés qui ne sont pas des lieux à visiter
+const NOT_TITLE = /^(canton|arrondissement|aire (urbaine|d'attraction)|unité urbaine|siège d|bataille|blocus|combat|poche de|attentat|affaire|diocèse|archidiocèse|liste |communauté (de|d')|société|association|ligne |festival|centre hospitalier|hôpital|parc des expositions|raid|opération|explosion|accident|incendie|tremblement|séisme|traité|édit)|^université|^(collège|lycée|école|institut) /i;
+const NOT_DESC = /\b(canton|arrondissement|aire urbaine|unité urbaine|intercommunalité|communauté (de communes|d'agglomération|urbaine)|circonscription|département français|région française|association|festival|entreprise|club|équipe|bataille|siège \(|école|collège|lycée|université|hôpital|clinique|aérodrome|aéroport|établissement humain|quotidien|journal|station de radio|compétition|course)\b/i;
+const TOWN = /\b(commune|ville|village|bastide|hameau|cité médiévale)\b/i;
+const THEMES = [
+  ['eglises', 'Églises et abbayes', /église|cathédrale|chapelle|abbaye|basilique|temple|prieuré|couvent|monastère|lanterne des morts|clocher/i],
+  ['mer', 'Tours, forts et port', /\btour\b|\bfort|citadelle|château|phare|port\b|rempart|bastion|\bporte\b|donjon/i],
+  ['musees', 'Musées et culture', /musée|muséum|aquarium|théâtre|galerie/i],
+  ['demeures', 'Rues et belles demeures', /hôtel|maison|villa|palais|manoir|\brue\b|\bplace\b|café/i],
+];
+export const isTown = p => /^(ancienne )?(ville|commune|village)|commune (française|nouvelle)|ville .*française/i.test(p.desc);
+export function themeOf(p) {
+  for (const [k, , re] of THEMES) if (re.test(p.title)) return k;
+  for (const [k, , re] of THEMES) if (re.test(p.desc)) return k;
+  return 'autre';
+}
+export function toPois(pages, transport) {
+  const seen = new Map();
+  for (const p of pages) {
+    const c = p.coordinates?.[0];
+    if (!c || seen.has(p.pageid)) continue;
+    const q = { id: p.pageid, title: p.title, desc: p.description || '', lat: c.lat, lon: c.lon };
+    const town = isTown(q);
+    if (NOT_TITLE.test(q.title) || (!town && NOT_DESC.test(q.desc))) continue;
+    if (town && transport !== 'voiture') continue;
+    q.theme = town ? 'villages' : themeOf(q);
+    let w = 1;
+    if (town) w = 0.35; // articles de communes très longs, sans être plus intéressants
+    else if (/^(maison|immeuble|hôtel [a-zé]+ |villa|gare)/i.test(q.title) && !/hôtel de ville/i.test(q.title)) w = 0.7;
+    else if (q.theme !== 'autre') w = 1.25;
+    q.score = Math.sqrt(p.length || 1) * w;
+    seen.set(p.pageid, q);
+  }
+  return [...seen.values()].sort((a, b) => b.score - a.score);
+}
+
+// Ordre de visite : plus proche voisin, puis 2-opt sur un chemin ouvert
+export function order(points, start) {
+  const left = [...points], out = [];
+  let cur = start;
+  while (left.length) {
+    let bi = 0;
+    if (cur) left.forEach((p, i) => { if (dist(cur, p) < dist(cur, left[bi])) bi = i; });
+    cur = left.splice(bi, 1)[0]; out.push(cur);
+  }
+  const d = (a, b) => a && b ? dist(a, b) : 0;
+  for (let improved = true, n = 0; improved && n < 50; n++) {
+    improved = false;
+    for (let i = 0; i < out.length - 1; i++) for (let j = i + 1; j < out.length; j++) {
+      const a = i ? out[i - 1] : start, before = d(a, out[i]) + d(out[j], out[j + 1]), after = d(a, out[j]) + d(out[i], out[j + 1]);
+      if (after < before - 0.01) { out.splice(i, j - i + 1, ...out.slice(i, j + 1).reverse()); improved = true; }
+    }
+  }
+  return out;
+}
+export const pathLen = (pts, start) => pts.reduce((s, p, i) => s + (i ? dist(pts[i - 1], p) : start ? dist(start, p) : 0), 0);
+
+export function buildCircuits(pois, start) {
+  const list = [], add = (id, name, set) => { const stops = order(set, start); list.push({ id, name, stops, len: pathLen(stops) * 1.3 }); };
+  if (pois.length < 2) return list;
+  add('essentiel', "L'essentiel", pois.slice(0, 6));
+  if (pois.length > 8) add('grand', 'Le grand tour', pois.slice(0, 12));
+  const names = [...THEMES.map(t => [t[0], t[1]]), ['villages', 'Villes et villages']];
+  names.map(([k, n]) => [k, n, pois.filter(p => p.theme === k)]).filter(t => t[2].length >= 3)
+    .sort((a, b) => b[2].length - a[2].length).slice(0, 2).forEach(([k, n, s]) => add(k, n, s.slice(0, 8)));
+  return list;
+}
+
+// Lieu à annoncer : le plus proche, à portée, pas encore annoncé
+export function nearby(pos, pois, done, transport) {
+  const reach = transport === 'voiture' ? 600 : 40 + Math.min(pos.acc || 0, 30);
+  let best = null;
+  for (const p of pois) {
+    if (done.has(p.id)) continue;
+    const d = dist(pos, p);
+    if (d <= reach && (!best || d < best.d)) best = { p, d };
+  }
+  return best?.p || null;
+}
+// Phrases complètes d'un texte en cours d'écriture ; le reste attend la suite
+export function sentences(text, final) {
+  const out = []; let from = 0;
+  const re = /[.!?…]+[»"”)]*\s+|\n+/g;
+  for (let m; (m = re.exec(text));) {
+    const s = text.slice(from, re.lastIndex);
+    if (/\b(M|St|Ste|Mme|Mgr|Dr|av|apr|[A-Z])\.\s+$/.test(s)) continue;
+    if (s.trim()) out.push(s.trim());
+    from = re.lastIndex;
+  }
+  if (final && text.slice(from).trim()) out.push(text.slice(from).trim());
+  return out;
+}
