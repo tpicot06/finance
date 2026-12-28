@@ -17,10 +17,11 @@ h1{font-size:34px;line-height:1.1;letter-spacing:-.02em}header p{margin:6px auto
 .map{position:relative;max-width:900px;margin:0 auto;background:#e6f1f4}
 .map>img,.map>svg{display:block;width:100%;height:auto}.map>svg{position:absolute;inset:0}
 .map a{position:absolute;transform:translate(-50%,-50%);display:block;color:#fff;text-decoration:none;font-weight:700}
-.map a.n{border-radius:50%;background:#0d3b4f;border:2px solid #fff;box-shadow:0 2px 6px #0006;display:flex;align-items:center;justify-content:center;aspect-ratio:1;font-size:15px;line-height:1}
-.map a.p{aspect-ratio:1;border:3px solid #fff;border-radius:12px;box-shadow:0 3px 10px #0007}
-.map a.p img{display:block;width:100%;height:100%;object-fit:cover;border-radius:9px}
-.map a.p b{position:absolute;left:-10px;top:-10px;width:26px;height:26px;border-radius:50%;background:#c8401a;border:2px solid #fff;font-size:13px;line-height:22px;text-align:center}
+.map a.n{border-radius:50%;background:#0d3b4f;border:2px solid #fff;box-shadow:0 2px 6px #0006;display:flex;align-items:center;justify-content:center;aspect-ratio:1;font-size:13px;line-height:1}
+.map a.p{background:#c8401a}.map a::after{content:"";position:absolute;inset:-9px}
+.strip{display:flex;gap:10px;max-width:900px;margin:0 auto;padding:14px 20px 4px;overflow-x:auto}
+.strip a{position:relative;flex:none;width:72px;height:72px}.strip img{display:block;width:100%;height:100%;object-fit:cover;border-radius:12px}
+.strip b{position:absolute;left:-6px;top:-6px;width:24px;height:24px;border-radius:50%;background:#c8401a;color:#fff;border:2px solid #fff;font-size:12px;line-height:20px;text-align:center}
 .osm{position:absolute;right:0;bottom:0;padding:1px 7px;background:#ffffffd9;font-size:11px}
 .tip{padding:10px 20px 0;margin:0;color:#526a74;font-size:15px;text-align:center}
 main{padding:0 20px 48px}.intro{font-size:20px;margin:22px 0 8px}
@@ -34,9 +35,10 @@ time{color:#526a74;font-size:15px}section img{display:block;width:100%;height:au
 <header><h1>${esc(title)}</h1><p>${esc(sub)}</p></header>
 <div class="map" id="carte"><img src="${map}" alt="Carte du trajet" width="${W}" height="${H}">
 <svg viewBox="0 0 ${W} ${H}" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="${path}" stroke="#fff" stroke-width="15"/><path d="${path}" stroke="#e4572e" stroke-width="8"/>${on.filter(s => Math.hypot(s.spot[0] - s.anchor[0], s.spot[1] - s.anchor[1]) > s.size / 3).map(s => `<path d="M${s.anchor[0].toFixed(1)} ${s.anchor[1].toFixed(1)}L${s.spot[0].toFixed(1)} ${s.spot[1].toFixed(1)}" stroke="#0d3b4f" stroke-width="4"/><circle cx="${s.anchor[0].toFixed(1)}" cy="${s.anchor[1].toFixed(1)}" r="10" fill="#0d3b4f" stroke="#fff" stroke-width="4"/>`).join('')}</svg>
-${on.map(s => `<a class="${s.thumb ? 'p' : 'n'}" href="#etape-${s.n}" title="${esc(s.title)}" style="left:${pc(s.spot[0], W)};top:${pc(s.spot[1], H)};width:${pc(s.size, W)}">${s.thumb ? `<img src="${s.thumb}" alt="${esc(s.title)}"><b>${s.n}</b>` : s.n}</a>`).join('\n')}
+${on.map(s => `<a class="n${s.thumb ? ' p' : ''}" href="#etape-${s.n}" title="${esc(s.title)}" style="left:${pc(s.spot[0], W)};top:${pc(s.spot[1], H)};width:${pc(s.size, W)}">${s.n}</a>`).join('\n')}
 <span class="osm">© les contributeurs d’OpenStreetMap</span></div>
-<p class="tip">Touchez une photo ou un numéro pour découvrir l’endroit.</p>
+${steps.some(s => s.thumb) ? `<div class="strip">${steps.map((s, i) => s.thumb ? `<a href="#etape-${i + 1}"><img src="${s.thumb}" alt="${esc(s.title)}"><b>${i + 1}</b></a>` : '').join('')}</div>` : ''}
+<p class="tip">Touchez un numéro ou une photo pour découvrir l’endroit.</p>
 <main>${intro ? `<p class="intro">${esc(intro).replace(/\n+/g, '<br>')}</p>` : ''}
 ${steps.map((s, i) => `<section id="etape-${i + 1}"><h2><i>${i + 1}</i><span>${esc(s.title)}</span></h2><time>${esc(s.hour)}</time>
 ${s.photos.map(p => `<img src="${p}" alt="Photo, ${esc(s.title)}">`).join('')}

@@ -553,7 +553,7 @@ async function tripPage(t, steps) {
   if (!placed.length && !line.length) throw new Error('Cette visite n’a pas encore de trajet à montrer.');
   const f = frame([...line, ...placed], { x: 130, y: 150, w: W - 260, h: H - 280 }), c = el('canvas', { width: W, height: H }), x = c.getContext('2d');
   x.fillStyle = '#e6f1f4'; x.fillRect(0, 0, W, H); await drawTiles(x, f, W, H); x.fillStyle = '#ffffff47'; x.fillRect(0, 0, W, H); // fond adouci
-  const big = placed.filter(s => s.photos.length).length > 8 ? 140 : 180, sizes = placed.map(s => s.photos.length ? big : 84), anchors = placed.map(s => f.at(s.lat, s.lon)), spots = spread(anchors, sizes, { x: 20, y: 30, w: W - 40, h: H - 80 });
+  const sizes = placed.map(() => 66), anchors = placed.map(s => f.at(s.lat, s.lon)), spots = spread(anchors, sizes, { x: 20, y: 30, w: W - 40, h: H - 80 });
   const out = [];
   for (const [i, s] of steps.entries()) {
     const k = placed.indexOf(s), tx = texts.steps[i + 1] || { title: s.title, text: '', fun: '' }, photos = [];
@@ -570,7 +570,7 @@ async function tripCard(t, steps) {
   await drawTiles(x, f, W, H);
   x.lineJoin = x.lineCap = 'round';
   for (const [col, w] of [['#fff', 16], ['#e4572e', 9]]) { x.strokeStyle = col; x.lineWidth = w; x.stroke(new Path2D(smoothPath(line.map(p => f.at(p.lat, p.lon))))); }
-  const pics = placed.filter(s => s.photos.length).slice(0, 8), size = pics.length > 5 ? 200 : 240, anchors = pics.map(s => f.at(s.lat, s.lon)), spots = spread(anchors, size, { x: 24, y: 200, w: W - 48, h: H - 260 });
+  const pics = placed.filter(s => s.photos.length).slice(0, 8), size = pics.length > 5 ? 140 : 165, anchors = pics.map(s => f.at(s.lat, s.lon)), spots = spread(anchors, size, { x: 24, y: 200, w: W - 48, h: H - 260 });
   x.strokeStyle = '#0d3b4f'; x.lineWidth = 5; spots.forEach((s, i) => { x.beginPath(); x.moveTo(...anchors[i]); x.lineTo(...s); x.stroke(); });
   const badge = (px, py, k) => { x.beginPath(); x.arc(px, py, 24, 0, 7); x.fillStyle = '#0d3b4f'; x.fill(); x.lineWidth = 5; x.strokeStyle = '#fff'; x.stroke(); x.fillStyle = '#fff'; x.font = '700 26px -apple-system,system-ui,sans-serif'; x.textAlign = 'center'; x.fillText(k, px, py + 9); x.textAlign = 'left'; };
   placed.forEach(s => badge(...f.at(s.lat, s.lon), steps.indexOf(s) + 1));
