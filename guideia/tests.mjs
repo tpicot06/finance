@@ -1,6 +1,6 @@
 // node guideia/tests.mjs
 import assert from 'node:assert/strict';
-import { dist, toPois, order, pathLen, buildCircuits, nearby, sentences } from './lib.js';
+import { dist, toPois, order, pathLen, buildCircuits, nearby, sentences, chunks, speakable, rankVoices } from './lib.js';
 const pg = (pageid, title, description, lat, lon, length = 9000) => ({ pageid, title, description, length, coordinates: [{ lat, lon }] });
 const pages = [
   pg(1, 'La Rochelle', 'ville et commune française du département de la Charente-Maritime', 46.16, -1.151, 200000),
@@ -18,4 +18,10 @@ assert(buildCircuits(walk, null).length >= 1); assert.deepEqual(buildCircuits([]
 const me = { lat: 46.1557, lon: -1.1527, acc: 10 };
 assert.equal(nearby(me, walk, new Set(), 'pied').id, 2); assert.equal(nearby(me, walk, new Set([2]), 'pied'), null); assert.equal(nearby(me, walk, new Set([2]), 'voiture').id, 6 );
 assert.deepEqual(sentences('Voici M. Dupont. Il arri', false), ['Voici M. Dupont.']); assert.deepEqual(sentences('Un. Deux', true), ['Un.', 'Deux']);
+const long = 'Une phrase assez banale pour ce test. '.repeat(12), full = chunks(long, true);
+for (let i = 0; i < long.length; i += 7) chunks(long.slice(0, i), false).forEach((c, k) => assert.equal(c, full[k])); // les morceaux déjà lus ne changent pas
+assert.equal(full.join(' '), long.trim());
+assert.equal(speakable('La tour (en latin turris) date de 1345[2], dit-on.'), 'La tour date de 1345, dit-on.');
+const v = (name, lang = 'fr-FR') => ({ name, lang, voiceURI: name });
+assert.deepEqual(rankVoices([v('Eddy'), v('Amélie', 'fr-CA'), v('Samantha', 'en-US'), v('Thomas'), v('Audrey (premium)')]).map(x => x.name), ['Audrey (premium)', 'Thomas', 'Amélie', 'Eddy']);
 console.log('ok');

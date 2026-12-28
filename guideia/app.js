@@ -1,4 +1,4 @@
-import { dist, fmtDist, fmtDur, toPois, buildCircuits, order, nearby, sentences } from './lib.js';
+import { dist, fmtDist, fmtDur, toPois, buildCircuits, order, nearby, chunks, speakable, rankVoices } from './lib.js';
 
 const $ = id => document.getElementById(id), L = window.L;
 // Création d'éléments sans innerHTML : les textes viennent de Wikipédia et de l'IA
@@ -11,7 +11,7 @@ function el(tag, props = {}, ...kids) {
 const toast = (msg, ms = 4500) => { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, ms); };
 
 /* ---------- Réglages ---------- */
-const DEF = { key: '', model: 'claude-opus-5-6', transport: 'pied', mode: 'libre', awake: true, auto: true, count: 20, cost: 0, calls: 0 };
+const DEF = { key: '', model: 'claude-opus-5-6', transport: 'pied', mode: 'libre', awake: true, auto: true, count: 20, voice: '', rate: 1, cost: 0, calls: 0 };
 let cfg = { ...DEF };
 try { cfg = { ...DEF, ...JSON.parse(localStorage.getItem('guideia') || '{}') }; } catch {}
 const saveCfg = () => { try { localStorage.setItem('guideia', JSON.stringify(cfg)); } catch {} };
@@ -182,8 +182,8 @@ const voice = {
   next(run) {
     if (run !== this.run || !this.playing) return;
     if (this.i >= this.list.length) { if (this.done) { this.playing = false; voiceUi(); } else setTimeout(() => this.next(run), 250); return; }
-    const u = new SpeechSynthesisUtterance(this.list[this.i]); u.lang = 'fr-FR';
-    const fr = speechSynthesis.getVoices().filter(v => v.lang.startsWith('fr')); u.voice = fr.find(v => /premium|enhanced|améliorée/i.test(v.name)) || fr.find(v => v.lang === 'fr-FR') || null;
+    const u = new SpeechSynthesisUtterance(speakable(this.list[this.i])); u.lang = 'fr-FR'; u.rate = cfg.rate;
+    const fr = rankVoices(speechSynthesis.getVoices()); u.voice = fr.find(v => v.voiceURI === cfg.voice) || fr[0] || null; if (u.voice) u.lang = u.voice.lang;
     u.onend = () => { if (run === this.run) { this.i++; this.next(run); } };
     u.onerror = e => { if (run !== this.run) return; if (e.error === 'not-allowed') { this.playing = false; voiceUi(); toast('Touchez « Écouter » pour lancer la voix.'); } else { this.i++; this.next(run); } };
     this.u = u; speechSynthesis.speak(u);
@@ -232,13 +232,13 @@ async function context(place, here) {
   return `${here ? 'Le visiteur est exactement ici' : 'Point choisi sur la carte'} : ${place.lat.toFixed(5)}, ${place.lon.toFixed(5)}${place.acc ? ` (précision ${Math.round(place.acc)} m)` : ''}.\nLieux les plus proches :\n${near.map(p => `- ${p.title}, à ${fmtDist(p.d)} : ${p.desc}`).join('\n') || '(aucun lieu documenté)'}\n\n${texts.join('\n\n')}\n\nDis-lui où il se trouve et raconte cet endroit.`;
 }
 
-function openPoi(p, start) { guide?.abort?.abort(); voice.stop(); guide = { place: p, text: '', key: `${p.id}-${cfg.transport}` }; view = 'guide'; renderGuide(); setFollow(false); map.panTo([p.lat, p.lon]); if (start) tell(); else get('guides', guide.key).then(g => { if (g && guide.key === g.id && !guide.text) { guide.text = g.text; voice.reset(); voice.list = sentences(g.text, true); voice.done = true; renderGuide(); } }).catch(() => {}); }
+function openPoi(p, start) { guide?.abort?.abort(); voice.stop(); guide = { place: p, text: '', key: `${p.id}-${cfg.transport}` }; view = 'guide'; renderGuide(); setFollow(false); map.panTo([p.lat, p.lon]); if (start) tell(); else get('guides', guide.key).then(g => { if (g && guide.key === g.id && !guide.text) { guide.text = g.text; voice.reset(); voice.list = chunks(g.text, true); voice.done = true; renderGuide(); } }).catch(() => {}); }
 function openHere(p, here, start, photo) { guide?.abort?.abort(); voice.stop(); guide = { place: p, here, text: '', photo, key: null }; view = 'guide'; renderGuide(); if (start) tell(); }
 
 async function tell(fresh) {
   const g = guide; if (g.busy) return;
   voice.prime(); g.busy = true; g.error = ''; g.text = ''; g.wiki = false; voice.reset(); renderGuide();
-  const feed = (t, final) => { if (guide !== g) return; g.text = t; voice.list = sentences(t, final); voice.done = !!final; if (voice.list.length && !g.spoke) { g.spoke = true; voice.play(); } paintText(); };
+  const feed = (t, final) => { if (guide !== g) return; g.text = t; voice.list = chunks(t, final); voice.done = !!final; if (voice.list.length && !g.spoke) { g.spoke = true; voice.play(); } paintText(); };
   g.spoke = false; g.abort = new AbortController();
   try {
     const cached = !fresh && g.key && await get('guides', g.key).catch(() => null);
@@ -424,6 +424,11 @@ function renderSettings() {
     chk('awake', 'awake', 'Garder l’écran allumé pendant la visite', 'Décoché, le téléphone se met en veille et économise la batterie. Au réveil, je vous repositionne et je reprends.'),
     chk('auto', 'auto', 'Lancer le récit tout seul à l’approche', 'Décoché, je vous préviens et vous choisissez. Chaque nouveau récit est facturé par Claude.'),
     el('label', {}, 'Nombre de lieux sur la carte', sel('count', 'count', [[10, '10'], [20, '20'], [30, '30']], true)),
+    el('h2', { textContent: 'Voix' }),
+    el('label', {}, 'Voix du guide', sel('voice', 'voice', [['', 'Automatique (la meilleure trouvée)'], ...rankVoices(window.speechSynthesis?.getVoices() || []).map(v => [v.voiceURI, v.name])])),
+    el('label', {}, 'Débit', sel('rate', 'rate', [[0.9, 'Posé'], [1, 'Normal'], [1.1, 'Rapide']], true)),
+    el('button', { className: 'main', textContent: 'Essayer la voix', onclick: () => { voice.reset(); voice.list = ['Bienvenue à La Rochelle. Levez les yeux : ces deux tours gardent l’entrée du Vieux-Port depuis le Moyen Âge.']; voice.done = true; voice.play(); } }),
+    el('p', { className: 'src', textContent: 'Pour une voix plus naturelle sur iPhone : Réglages, Accessibilité, puis lecture du contenu, Voix, Français. Téléchargez une voix « améliorée » ou « premium », puis rouvrez GuideIA.' }),
     el('h2', { textContent: 'Claude' }), el('label', {}, 'Clé API', key),
     el('button', { className: 'main', textContent: 'Enregistrer la clé', onclick: async e => {
       const b = e.target; cfg.key = key.value.trim(); saveCfg(); if (!cfg.key) return toast('Clé retirée.');

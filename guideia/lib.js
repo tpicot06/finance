@@ -99,3 +99,19 @@ export function sentences(text, final) {
   if (final && text.slice(from).trim()) out.push(text.slice(from).trim());
   return out;
 }
+
+// Morceaux assez longs pour une diction fluide ; le dernier attend la fin du texte
+export function chunks(text, final) {
+  const out = []; let cur = '';
+  for (const s of sentences(text, final)) { cur += (cur ? ' ' : '') + s; if (cur.length >= 160) { out.push(cur); cur = ''; } }
+  if (final && cur) out.push(cur);
+  return out;
+}
+// Ce qui se lit mal à voix haute : références, phonétique, parenthèses savantes
+export const speakable = t => t.replace(/\[[^\]]*\]/g, '').replace(/\([^()]*\)/g, '').replace(/\bav\. J\.-C\./g, 'avant Jésus-Christ').replace(/\bapr\. J\.-C\./g, 'après Jésus-Christ').replace(/\s+([,.;:!?])/g, (m, c) => (/[,.]/.test(c) ? c : ' ' + c)).replace(/\s{2,}/g, ' ').trim();
+// Voix françaises, de la plus naturelle à la plus robotique
+const ROBOT = /eddy|flo\b|grandma|grandpa|grand-m|grand-p|mamie|papi|reed|rocko|sandy|shelley|eloquence|espeak|compact/i;
+export const rankVoices = list => {
+  const score = v => (/premium/i.test(v.name + v.voiceURI) ? 40 : /enhanced|améliorée|natural|neural|siri/i.test(v.name + v.voiceURI) ? 30 : 0) + (/audrey|aurélie|aurelie|google/i.test(v.name) ? 8 : /thomas|marie/i.test(v.name) ? 6 : 0) + (/^fr[-_]FR/i.test(v.lang) ? 5 : 0) - (ROBOT.test(v.name + v.voiceURI) ? 20 : 0);
+  return list.filter(v => /^fr/i.test(v.lang)).sort((a, b) => score(b) - score(a));
+};
