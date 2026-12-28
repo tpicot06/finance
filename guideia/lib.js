@@ -163,13 +163,14 @@ export function frame(points, box, maxZoom = 17) {
 }
 // Écarte les vignettes pour qu'elles ne se recouvrent pas, sans sortir de la boîte
 export function spread(cards, size, box) {
-  const c = cards.map(([x, y], i) => ({ x: x + Math.cos(i * 2.4) * size * 0.9, y: y - size * 0.8 + Math.sin(i * 2.4) * size * 0.3 }));
-  const clamp = p => { p.x = Math.min(box.x + box.w - size / 2, Math.max(box.x + size / 2, p.x)); p.y = Math.min(box.y + box.h - size / 2, Math.max(box.y + size / 2, p.y)); };
+  const sz = i => Array.isArray(size) ? size[i] : size; // les petites pastilles partent de leur point exact
+  const c = cards.map(([x, y], i) => sz(i) < 100 ? { x, y, h: sz(i) / 2 } : { x: x + Math.cos(i * 2.4) * sz(i) * 0.9, y: y - sz(i) * 0.8 + Math.sin(i * 2.4) * sz(i) * 0.3, h: sz(i) / 2 });
+  const clamp = p => { p.x = Math.min(box.x + box.w - p.h, Math.max(box.x + p.h, p.x)); p.y = Math.min(box.y + box.h - p.h, Math.max(box.y + p.h, p.y)); };
   c.forEach(clamp);
   for (let n = 0; n < 300; n++) {
     let moved = false;
     for (let i = 0; i < c.length; i++) for (let j = i + 1; j < c.length; j++) {
-      const dx = c[j].x - c[i].x || 0.1, dy = c[j].y - c[i].y || 0.1, ax = size * 1.06 - Math.abs(dx), ay = size * 1.06 - Math.abs(dy);
+      const dx = c[j].x - c[i].x || 0.1, dy = c[j].y - c[i].y || 0.1, need = (c[i].h + c[j].h) * 1.06, ax = need - Math.abs(dx), ay = need - Math.abs(dy);
       if (ax <= 0 || ay <= 0) continue;
       moved = true;
       if (ax < ay) { const s = Math.sign(dx) * ax / 2; c[i].x -= s; c[j].x += s; } else { const s = Math.sign(dy) * ay / 2; c[i].y -= s; c[j].y += s; }
@@ -181,3 +182,53 @@ export function spread(cards, size, box) {
 }
 // Cap continu : évite le tour complet quand on passe de 359° à 1°
 export const turn = (from, to) => from + ((to - from) % 360 + 540) % 360 - 180;
+
+// Trajet lisible : sans piétinement ni petites boucles, réduit à ses grandes lignes
+export function simplifyTrack(track, stops = []) {
+  let p = track.map(t => ({ lat: t[0], lon: t[1] })); if (p.length < 3) return p;
+  const la = p.map(q => q.lat), lo = p.map(q => q.lon);
+  const tol = Math.max(12, dist({ lat: Math.min(...la), lon: Math.min(...lo) }, { lat: Math.max(...la), lon: Math.max(...lo) }) / 70);
+  // Tout ce qui tourne autour d'une étape devient l'étape elle-même, une seule fois
+  const near = Math.max(45, tol * 2.5), met = new Set(), via = [];
+  for (const q of p) {
+    let s = null; for (const c of stops) { const d = dist(c, q); if (d <= near && (!s || d < dist(s, q))) s = c; }
+    if (!s) via.push(q); else if (!met.has(s)) { met.add(s); via.push({ lat: s.lat, lon: s.lon, stop: true }); }
+  }
+  p = via; if (p.length < 3) return p;
+  const end = p.at(-1), far = [p[0]]; for (const q of p) if (q !== p[0] && (q.stop || dist(far.at(-1), q) >= tol)) far.push(q);
+  if (far.at(-1) !== end && dist(far.at(-1), end) > 1) far.push(end);
+  const cut = []; // on saute d'un coup jusqu'au dernier retour au même endroit après un petit détour
+  for (let i = 0; i < far.length; i++) {
+    cut.push(far[i]); let len = 0, to = i;
+    for (let j = i + 1; j < far.length; j++) { len += dist(far[j - 1], far[j]); if (len > tol * 14 || far[j - 1].stop && j - 1 > i) break; if (j > i + 1 && dist(far[i], far[j]) < tol * 1.5) to = j; }
+    i = to;
+  }
+  if (cut.at(-1) !== far.at(-1)) cut.push(far.at(-1));
+  const k = Math.cos(p[0].lat * Math.PI / 180), xy = q => [q.lon * k * 111320, q.lat * 111320];
+  const dp = (a, b) => { // Douglas-Peucker
+    const [ax, ay] = xy(cut[a]), [bx, by] = xy(cut[b]), l2 = (bx - ax) ** 2 + (by - ay) ** 2; let m = 0, mi = 0;
+    for (let i = a + 1; i < b; i++) { const [x, y] = xy(cut[i]), t = l2 ? Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / l2)) : 0, d = Math.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay)); if (d > m) { m = d; mi = i; } }
+    return m > tol * 0.8 ? [...dp(a, mi), ...dp(mi, b)] : [cut[b]];
+  };
+  if (cut.length < 3) return cut;
+  const out = [cut[0]]; let a = 0; // les étapes sont toujours conservées
+  for (let i = 1; i < cut.length; i++) if (cut[i].stop || i === cut.length - 1) { out.push(...dp(a, i)); a = i; }
+  return out;
+}
+// Courbe continue passant par les points (coordonnées image), au format SVG
+export function smoothPath(p) {
+  if (p.length < 2) return '';
+  const n = v => v.toFixed(1); let d = `M${n(p[0][0])} ${n(p[0][1])}`;
+  for (let i = 0; i < p.length - 1; i++) {
+    const a = p[i - 1] || p[i], b = p[i], c = p[i + 1], e = p[i + 2] || c;
+    d += `C${n(b[0] + (c[0] - a[0]) / 8)} ${n(b[1] + (c[1] - a[1]) / 8)} ${n(c[0] - (e[0] - b[0]) / 8)} ${n(c[1] - (e[1] - b[1]) / 8)} ${n(c[0])} ${n(c[1])}`;
+  }
+  return d;
+}
+// Résumé de secours, sans IA : le début du récit et son info insolite
+export function shorten(text) {
+  const ps = text.split(/\n+/).map(s => s.trim()).filter(Boolean), fun = ps.find(s => /^L.info insolite/i.test(s));
+  const main = sentences(ps.filter(s => s !== fun).join(' '), true); let out = '';
+  for (const s of main) { if (out && out.length + s.length > 320) break; out += (out ? ' ' : '') + s; }
+  return { text: out, fun: fun ? fun.replace(/^L.info insolite\s*:?\s*/i, '') : '' };
+}

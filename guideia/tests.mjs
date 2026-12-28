@@ -1,6 +1,6 @@
 // node guideia/tests.mjs
 import assert from 'node:assert/strict';
-import { dist, toPois, order, pathLen, buildCircuits, nearby, sentences, chunks, speakable, rankVoices, customCircuit, journal, frame, spread, turn, mercator } from './lib.js';
+import { dist, toPois, order, pathLen, buildCircuits, nearby, sentences, chunks, speakable, rankVoices, customCircuit, journal, frame, spread, turn, mercator, simplifyTrack, smoothPath, shorten } from './lib.js';
 const pg = (pageid, title, description, lat, lon, length = 9000) => ({ pageid, title, description, length, coordinates: [{ lat, lon }] });
 const pages = [
   pg(1, 'La Rochelle', 'ville et commune française du département de la Charente-Maritime', 46.16, -1.151, 200000),
@@ -36,4 +36,16 @@ assert.equal(frame([{ lat: 46, lon: -1 }], bx).z, 17);
 const sp = spread(Array(8).fill([500, 600]), 200, { x: 24, y: 200, w: 1032, h: 1090 });
 sp.forEach((a, i) => sp.forEach((b, j) => assert(i === j || Math.abs(a[0] - b[0]) >= 200 || Math.abs(a[1] - b[1]) >= 200, 'vignettes sans recouvrement')));
 assert.equal(turn(359, 1), 361); assert.equal(turn(1, 359), -1); assert.equal(turn(720, 90), 810);
+const walkT = []; let sd = 7; const rnd = () => (sd = sd * 16807 % 2147483647) / 2147483647 - 0.5;
+for (let i = 0; i <= 40; i++) walkT.push([46.15 + i * 0.0002, -1.15]);
+for (let i = 0; i < 60; i++) walkT.push([46.158 + rnd() * 0.0004, -1.15 + rnd() * 0.0006]); // piétinement
+for (let i = 1; i <= 40; i++) walkT.push([46.158, -1.15 + i * 0.0003]);
+const sl = simplifyTrack(walkT); assert(sl.length >= 3 && sl.length <= 7, 'trajet simplifié : ' + sl.length);
+assert(dist(sl[0], { lat: 46.15, lon: -1.15 }) < 1 && dist(sl.at(-1), { lat: 46.158, lon: -1.138 }) < 1);
+const st = [{ lat: 46.158, lon: -1.15 }], s2 = simplifyTrack(walkT, st); assert(s2.length <= 5 && s2.some(q => q.stop), 'une étape, un passage : ' + s2.length);
+assert.equal(simplifyTrack([]).length, 0); assert.equal(simplifyTrack([[1, 1], [1, 1], [1, 1]]).length >= 1, true); assert.match(smoothPath([[0, 0], [5, 5], [9, 0]]), /^M0\.0 0\.0C.*9\.0 0\.0$/);
+assert.deepEqual(shorten('Un début. Une suite.\nL’info insolite : un trésor.'), { text: 'Un début. Une suite.', fun: 'un trésor.' });
+const { buildPage } = await import('./souvenir.js');
+const page = buildPage({ title: '<b>x', sub: '', intro: '', map: 'data:,', path: '', W: 10, H: 10, steps: [{ title: '"><script>', hour: '', text: '<img>', fun: '', photos: [], thumb: '', anchor: [1, 1], spot: [1, 1], size: 2 }] });
+assert(!/<script|<b>x|<p><img>/.test(page), 'textes échappés'); assert(page.includes('href="#etape-1"') && page.includes('id="etape-1"'));
 console.log('ok');
