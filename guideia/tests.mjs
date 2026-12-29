@@ -1,6 +1,6 @@
 // node guideia/tests.mjs
 import assert from 'node:assert/strict';
-import { dist, toPois, order, pathLen, buildCircuits, nearby, sentences, chunks, speakable, rankVoices, customCircuit, journal, frame, spread, turn, mercator, simplifyTrack, smoothPath, shorten } from './lib.js';
+import { dist, toPois, order, pathLen, buildCircuits, nearby, sentences, chunks, speakable, rankVoices, customCircuit, journal, frame, spread, turn, mercator, simplifyTrack, smoothPath, shorten, filmRoute } from './lib.js';
 const pg = (pageid, title, description, lat, lon, length = 9000) => ({ pageid, title, description, length, coordinates: [{ lat, lon }] });
 const pages = [
   pg(1, 'La Rochelle', 'ville et commune française du département de la Charente-Maritime', 46.16, -1.151, 200000),
@@ -27,6 +27,12 @@ assert.deepEqual(rankVoices([v('Eddy'), v('Amélie', 'fr-CA'), v('Samantha', 'en
 const cc = customCircuit(JSON.stringify({ name: 'Test', intro: '', stops: [{ id: 2, why: 'a' }, { id: 999, why: 'inventé' }, { id: 6, why: 'b' }, { id: 2, why: 'doublon' }] }), walk);
 assert.deepEqual(cc.stops.map(p => p.id).sort(), [2, 6]); assert.equal(cc.stops.find(p => p.id === 2).why, 'a');
 assert.equal(customCircuit('{"stops":[{"id":999}]}', walk), null); assert.equal(customCircuit('pas du json', walk), null); assert.equal(customCircuit('null', walk), null);
+{ // chemin du film : aller-retour, étape à l'écart, étape ajoutée après coup
+  const r = filmRoute([[0, 0], [400, 0], [0, 0]], [{ x: 0, y: 0 }, { x: 400, y: 5 }, { x: 100, y: 90 }, { x: 200, y: 0, late: true }]);
+  const got = r.at.map(a => a.n + ':' + Math.round(a.at)).join(); if (got !== '0:0,3:200,1:400,2:790') throw new Error('chemin du film : ' + got);
+  if (!r.path.some(p => p[0] === 100 && p[1] === 90)) throw new Error('étape à l’écart non atteinte');
+  const one = filmRoute([], [{ x: 5, y: 5 }]); if (one.at[0].at !== 0 || one.path.length !== 1) throw new Error('film à une étape');
+}
 { // une photo rattachée à la main va à l'endroit choisi, même si un autre est plus près
   const v = [{ title: 'A', lat: 46.1557, lon: -1.1527, t: 1, text: 'x' }, { title: 'B', lat: 46.1560, lon: -1.1527, t: 2, text: 'y' }];
   const r = journal(v, [{ id: 9, lat: 46.1557, lon: -1.1527, on: 'B' }, { id: 10, lat: 46.1558, lon: -1.1527, on: 'C' }, { id: 11, lat: 46.1558, lon: -1.1527, on: 'C' }]);

@@ -79,3 +79,6 @@ nav button{flex:1;max-width:160px;height:52px;padding:0 6px;border:0;border-radi
 summary.more{color:var(--mute)}
 .me{width:100%;height:100%;position:relative;border-radius:50%;background:#1677d2;border:3px solid #fff;box-shadow:0 1px 6px #0008}
 @media(min-width:800px){#mapbox{bottom:0}#btn-compass{bottom:158px!important}#sheet{left:12px;right:auto;width:420px;border-radius:20px;bottom:86px;height:calc(100dvh - 240px);padding-bottom:20px}.round{bottom:100px}}
+
+@font-face{font-family:"Patrick Hand";src:url(vendor/patrick-hand.woff2)}
+#film video{display:block;width:100%;max-height:62dvh;margin:8px 0;border-radius:14px;background:#000}

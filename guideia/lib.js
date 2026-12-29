@@ -230,6 +230,21 @@ export function smoothPath(p) {
   }
   return d;
 }
+// Chemin du film : trajet régulier passant par chaque étape. line : [[x, y]], stops : [{ x, y, late }] (late : ajoutée après coup)
+export function filmRoute(line, stops, snap = 40) {
+  const src = line.length ? line : stops.map(s => [s.x, s.y]), p = [src[0]];
+  for (let i = 1; i < src.length; i++) { const [a, b] = [src[i - 1], src[i]], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 10)); for (let k = 1; k <= n; k++) p.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); }
+  let from = 0;
+  const hit = stops.map((s, n) => {
+    let best = Infinity, bi = s.late ? 0 : from;
+    for (let i = bi; i < p.length; i++) { const d = Math.hypot(p[i][0] - s.x, p[i][1] - s.y); if (d < best - 0.01) { best = d; bi = i; } if (!s.late && best < 25 && d > best + 160) break; }
+    if (!s.late) from = bi; return { n, i: bi, far: best > snap };
+  }).sort((a, b) => a.i - b.i || a.n - b.n);
+  const path = [], at = []; let len = 0, k = 0;
+  const push = q => { const o = path.at(-1); if (o) len += Math.hypot(q[0] - o[0], q[1] - o[1]); path.push(q); };
+  p.forEach((q, i) => { push(q); for (; k < hit.length && hit[k].i === i; k++) { const h = hit[k], s = stops[h.n]; if (h.far) push([s.x, s.y]); at.push({ n: h.n, at: len }); if (h.far) push(q); } });
+  return { path, at };
+}
 // Résumé de secours, sans IA : le début du récit et son info insolite
 export function shorten(text) {
   const ps = text.split(/\n+/).map(s => s.trim()).filter(Boolean), fun = ps.find(s => /^L.info insolite/i.test(s));
