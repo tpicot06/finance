@@ -315,7 +315,7 @@ $('btn-visit').onclick = async () => {
   try { await getPos(); } catch (e) { return geoError(e); }
   trip = { id: Date.now(), start: Date.now(), title: center?.name && center.name !== 'Autour de moi' ? center.name : 'Balade', by: cfg.transport, track: [], visits: [], photos: [] };
   if (!circuit) announced = new Set();
-  navigator.storage?.persist?.(); lastTick = 0; setFollow(true); startWatch(); keepAwake(); saveTrip(true); visitUi(); view = 'home';
+  navigator.storage?.persist?.(); lastTick = 0; setBig(false); setFollow(true); startWatch(); keepAwake(); saveTrip(true); visitUi(); view = 'home';
   if (!center || (!circuit && dist(pos, center) > (cfg.transport === 'pied' ? 1200 : 12000))) loadArea({ ...pos, name: 'Autour de moi' }, { fit: false }); else proximity();
   if (view === 'home') renderHome();
   toast(cfg.awake ? 'Visite lancée. L’écran reste allumé.' : 'Visite lancée. Rallumez le téléphone quand vous voulez : je vous repositionne.');
@@ -382,6 +382,13 @@ function forgetCustom(c) { cfg.perso = cfg.perso.filter(x => x.id !== c.id); cir
 
 /* ---------- Écrans ---------- */
 let shown;
+// Panneau du bas : moitié d'écran avec la carte, ou presque tout l'écran
+function setBig(on) { document.body.classList.toggle('big', on); $('grip').textContent = on ? 'Voir la carte' : 'Agrandir'; $('grip').setAttribute('aria-expanded', on); }
+{ const g = $('grip'); let y0 = null, slid = false; // toucher, ou glisser vers le haut ou le bas
+  g.onpointerdown = e => { y0 = e.clientY; slid = false; g.setPointerCapture(e.pointerId); };
+  g.onpointerup = e => { const d = y0 == null ? 0 : e.clientY - y0; y0 = null; if (Math.abs(d) > 24) { slid = true; setBig(d < 0); } };
+  g.onpointercancel = () => y0 = null;
+  g.onclick = () => { if (slid) { slid = false; return; } setBig(!document.body.classList.contains('big')); }; }
 const show = (...kids) => { if (shown?.startsWith('trip') && view !== 'trip') leaveTrip(); const k = view + (guide?.place.title || ''); if (k !== shown) $('sheet').scrollTop = 0; shown = k; $('sheet-body').replaceChildren(...kids.filter(Boolean)); };
 const back = () => el('button', { className: 'back', type: 'button', textContent: '‹ Retour', onclick: () => { guide?.abort?.abort(); voice.stop(); guide = null; view = 'home'; renderHome(); } });
 const poiRow = (p, n) => el('li', {}, el('button', { type: 'button', className: announced.has(p.id) ? 'done' : '', onclick: () => openPoi(p) }, n ? el('i', { textContent: n }) : null, el('span', {}, el('b', { textContent: p.title }), el('small', { textContent: [pos && dist(pos, p) < 100000 ? fmtDist(dist(pos, p)) : '', p.why || p.desc].filter(Boolean).join(', ') }))));
@@ -545,7 +552,7 @@ async function openTrip(t) {
   const hour = x => new Date(x).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   show(back(), el('h1', { textContent: t.title }), el('p', { className: 'sub', textContent: `${day(t.start)}, ${fmtDist(trackLen(t))}${t.end ? ', ' + fmtDur((t.end - t.start) / 1000) : ''}, ${photos.length} photo${photos.length > 1 ? 's' : ''}` }),
     el('ol', { className: 'journal' }, ...steps.map((s, n) => el('li', { id: 'step-' + n },
-      el('button', { type: 'button', className: 'step', onclick: () => { if (s.lat != null) map.setView([s.lat, s.lon], 17); $('sheet').scrollTo({ top: $('step-' + n).offsetTop - 12, behavior: 'smooth' }); } }, el('i', { textContent: n + 1 }), el('span', {}, el('b', { textContent: s.title }), el('small', { textContent: hour(s.t) }))),
+      el('button', { type: 'button', className: 'step', onclick: () => { setBig(false); if (s.lat != null) map.setView([s.lat, s.lon], 17); $('sheet').scrollTo({ top: $('step-' + n).offsetTop - 44, behavior: 'smooth' }); } }, el('i', { textContent: n + 1 }), el('span', {}, el('b', { textContent: s.title }), el('small', { textContent: hour(s.t) }))),
       s.photos.length ? el('div', { className: 'strip' }, ...s.photos.map(p => el('button', { type: 'button', 'aria-label': 'Agrandir la photo', onclick: () => zoomPhoto(p, async () => {
         t.photos = t.photos.filter(x => x !== p.id);
         try { await put('trips', t); await del('photos', p.id); toast('Photo retirée du carnet.'); } catch { toast('La photo n’a pas pu être retirée.'); }
