@@ -33,13 +33,30 @@ export function music(T, events) {
   return out;
 }
 
+// Son AAC, lu partout : encodeur fourni avec l'application, car celui des téléphones manque ou reste muet
+async function aacTrack(sound, signal) {
+  const w = new Worker(new URL('./vendor/aac.worker.js', import.meta.url)), wait = new Map(); let id = 0, fail = null;
+  const drop = e => { fail = e; for (const p of wait.values()) p.ko(e); wait.clear(); };
+  w.onmessage = ({ data: m }) => { const p = wait.get(m.id); wait.delete(m.id); m.success ? p?.ok(m.data) : p?.ko(m.error || new Error('Son illisible.')); };
+  w.onerror = e => drop(new Error(e.message || 'Encodeur de son indisponible.'));
+  const timer = setTimeout(() => drop(new Error('Encodeur de son trop lent.')), 60000);
+  const ask = (type, data, move = []) => new Promise((ok, ko) => { if (fail) return ko(fail); wait.set(++id, { ok, ko }); w.postMessage({ id, command: { type, data } }, move); });
+  try {
+    const { ctx, frameSize, extradata } = await ask('init', { numberOfChannels: 1, sampleRate: RATE, bitrate: 128000 }), jobs = [];
+    for (let i = 0; i < sound.length; i += frameSize) { const d = new Float32Array(frameSize); d.set(sound.subarray(i, i + frameSize)); jobs.push(ask('encode', { ctx, audioData: d.buffer, timestamp: i }, [d.buffer])); }
+    jobs.push(ask('flush', { ctx })); const packets = (await Promise.all(jobs)).flatMap(r => r.packets); stopIf(signal);
+    if (!packets.length) throw new Error('Son vide.');
+    return { packets, meta: { decoderConfig: { codec: 'mp4a.40.2', numberOfChannels: 1, sampleRate: RATE, description: new Uint8Array(extradata) } } };
+  } finally { clearTimeout(timer); w.terminate(); }
+}
+
 const canEncode = async (E, list) => { if (E) for (const c of list) try { if ((await E.isConfigSupported(c)).supported) return c; } catch {} return null; };
 const stopIf = signal => { if (signal?.aborted) throw new DOMException('Annulé', 'AbortError'); };
 
 // Image par image, plus vite que la lecture
-async function fast(film, canvas, sound, vcfg, acfg, progress, signal) {
+async function fast(film, canvas, sound, vcfg, acfg, progress, signal, aac) {
   const { Muxer, ArrayBufferTarget } = await import('./vendor/mp4-muxer.js'), x = canvas.getContext('2d', { alpha: false }), target = new ArrayBufferTarget(); let bad = null;
-  const mux = new Muxer({ target, fastStart: 'in-memory', video: { codec: vcfg.codec.startsWith('avc') ? 'avc' : 'vp9', width: VW, height: VH, frameRate: FPS }, ...(acfg && { audio: { codec: acfg.codec === 'opus' ? 'opus' : 'aac', numberOfChannels: 1, sampleRate: RATE } }) });
+  const mux = new Muxer({ target, fastStart: 'in-memory', video: { codec: vcfg.codec.startsWith('avc') ? 'avc' : 'vp9', width: VW, height: VH, frameRate: FPS }, ...((aac || acfg) && { audio: { codec: acfg?.codec === 'opus' ? 'opus' : 'aac', numberOfChannels: 1, sampleRate: RATE } }) });
   const v = new VideoEncoder({ output: (c, m) => mux.addVideoChunk(c, m), error: e => bad = e }); let a = null;
   try {
     v.configure(vcfg); const n = Math.floor(film.T * FPS);
@@ -51,7 +68,8 @@ async function fast(film, canvas, sound, vcfg, acfg, progress, signal) {
       if (i % 5 === 0) { progress(i / n); await new Promise(r => setTimeout(r)); } // laisse respirer l'écran
     }
     await v.flush();
-    if (acfg) {
+    if (aac) { const t0 = aac.packets[0].pts; aac.packets.forEach((p, i) => mux.addAudioChunkRaw(new Uint8Array(p.encodedData), 'key', (p.pts - t0) / RATE * 1e6, p.duration / RATE * 1e6, i ? undefined : aac.meta)); }
+    else if (acfg) {
       a = new AudioEncoder({ output: (c, m) => mux.addAudioChunk(c, m), error: e => bad = e }); a.configure(acfg);
       for (let i = 0; i < sound.length; i += 4800) { const d = sound.slice(i, i + 4800), q = new AudioData({ format: 'f32-planar', sampleRate: RATE, numberOfFrames: d.length, numberOfChannels: 1, timestamp: Math.round(i / RATE * 1e6), data: d }); a.encode(q); q.close(); }
       await a.flush();
@@ -78,11 +96,11 @@ async function live(film, canvas, sound, type, audio, progress, signal) {
 // audio : AudioContext créé pendant l'appui sur le bouton (exigé par l'iPhone)
 export async function record(film, audio, progress, signal) {
   const canvas = document.createElement('canvas'); canvas.width = VW; canvas.height = VH; const sound = music(film.T, film.events);
-  const base = { width: VW, height: VH, bitrate: 2e6, framerate: FPS }, vcfg = await canEncode(window.VideoEncoder, ['avc1.4d0028', 'avc1.42001f', 'vp09.00.31.08'].map(codec => ({ codec, ...base })));
-  const sounds = l => canEncode(window.AudioEncoder, l.map(codec => ({ codec, sampleRate: RATE, numberOfChannels: 1, bitrate: 128000 }))), aac = await sounds(['mp4a.40.2']);
+  const base = /* sous 16 Mo, limite de WhatsApp */ { width: VW, height: VH, bitrate: Math.round(Math.min(2e6, 12.5e6 * 8 / film.T)), framerate: FPS }, vcfg = await canEncode(window.VideoEncoder, ['avc1.4d0028', 'avc1.42001f', 'vp09.00.31.08'].map(codec => ({ codec, ...base })));
+  const sounds = l => canEncode(window.AudioEncoder, l.map(codec => ({ codec, sampleRate: RATE, numberOfChannels: 1, bitrate: 128000 }))), own = vcfg && await aacTrack(sound, signal).catch(e => { if (e.name === 'AbortError') throw e; console.warn('Son :', e.message); return null; }), aac = own ? null : await sounds(['mp4a.40.2']);
   const type = window.MediaRecorder && audio && HTMLCanvasElement.prototype.captureStream && ['video/mp4', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
-  const ways = [vcfg && aac && (() => fast(film, canvas, sound, vcfg, aac, progress, signal)), type === 'video/mp4' && (() => live(film, canvas, sound, type, audio, progress, signal)),
-    vcfg && (async () => fast(film, canvas, sound, vcfg, await sounds(['opus']), progress, signal)), type && type !== 'video/mp4' && (() => live(film, canvas, sound, type, audio, progress, signal))].filter(Boolean);
+  const ways = [vcfg && (own || aac) && (() => fast(film, canvas, sound, vcfg, aac, progress, signal, own)), type === 'video/mp4' && (() => live(film, canvas, sound, type, audio, progress, signal)),
+    vcfg && (async () => { film.mute = true; return fast(film, canvas, sound, vcfg, await sounds(['opus']), progress, signal); }), type && type !== 'video/mp4' && (() => live(film, canvas, sound, type, audio, progress, signal))].filter(Boolean);
   let last = new Error('Ce téléphone ne sait pas fabriquer de vidéo.');
   for (const way of ways) try { return await way(); } catch (e) { if (e.name === 'AbortError' || document.hidden) throw e; console.warn('Vidéo, autre méthode :', e.message); last = e; }
   throw last;

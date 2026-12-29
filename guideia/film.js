@@ -5,14 +5,15 @@ export const W=1080,H=1920;
 const SEA='#0d3b4f',RED='#e4572e',YEL='#ffc83d',CREAM='#fff8ec';
 const cl=(v,a=0,b=1)=>Math.min(b,Math.max(a,v)),mix=(a,b,k)=>a+(b-a)*k,ease=k=>(k=cl(k))*k*(3-2*k),back=k=>{k=cl(k);const c=1.9;return 1+(c+1)*(k-1)**3+c*(k-1)**2};
 export function film({path:P,stops,title,date,stats,car}){
- const INTRO=2.8,WALK=1.7,OUT=4.4,N=stops.length,X0=[INTRO],LEN=stops.map(s=>s.photos.length>1?5.2:s.fact?4.1:3);
+ const INTRO=2.8,WALK=1.7,OUT=4.4,N=stops.length,X0=[INTRO],// la bulle arrive après 1 s, puis on laisse le temps de la lire à voix basse
+  LEN=stops.map(s=>Math.max(s.photos.length>1?5.2:3,s.fact?3+Math.max(1.5,s.fact.length/13):0)),SECOND=LEN.map(l=>Math.max(2.5,l*.48));
  for(let i=1;i<N;i++)X0.push(X0[i-1]+LEN[i-1]+WALK);
  const S=i=>X0[i],D=stops.map(s=>s.at),L=[0];for(let i=1;i<P.length;i++)L.push(L[i-1]+Math.hypot(P[i][0]-P[i-1][0],P[i][1]-P[i-1][1]));
  const TOT=L.at(-1),at=d=>{let a=0,b=P.length-1;while(b-a>1){const m=(a+b)>>1;L[m]<d?a=m:b=m}const k=cl((d-L[a])/((L[b]-L[a])||1));return[mix(P[a][0],P[b][0],k),mix(P[a][1],P[b][1],k)]};
  const END=S(N-1)+LEN[N-1],T=END+OUT,xs=P.map(p=>p[0]),ys=P.map(p=>p[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
  const over={x:(x0+x1)/2,y:(y0+y1)/2,s:Math.min(1.25,(W-260)/Math.max(1,x1-x0),880/Math.max(1,y1-y0))};
  const dist=t=>{if(t>END)return mix(D[N-1],TOT,ease((t-END)/1));for(let i=0;i<N;i++){const a=S(i)+LEN[i];if(t<a)return D[i];if(i<N-1&&t<a+WALK)return mix(D[i],D[i+1],ease((t-a)/WALK))}return D[N-1]};
- const events=[];stops.forEach((s,i)=>{events.push(['pop',S(i)+.15]);if(s.fact)events.push(['ding',S(i)+1]);if(s.photos.length>1)events.push(['pop',S(i)+2.5])});events.push(['tada',END+.7]);
+ const events=[];stops.forEach((s,i)=>{events.push(['pop',S(i)+.15]);if(s.fact)events.push(['ding',S(i)+1]);if(s.photos.length>1)events.push(['pop',S(i)+SECOND[i]])});events.push(['tada',END+.7]);
  // Cadrage de la carte à l'instant t
  const cam=t=>{const d=dist(t),[mx,my]=at(d),st=stops.findIndex((_,i)=>t>=S(i)&&t<S(i)+LEN[i]),loc=st<0?0:t-S(st),o=t<INTRO?1-ease((t-1.9)/.9):t>END?ease((t-END)/1.1):0;
   let sy=.62;if(st>=0)sy=mix(.62,.925,Math.min(ease(loc/.45),1-ease((loc-LEN[st]+.4)/.4)));
@@ -74,7 +75,7 @@ export function film({path:P,stops,title,date,stats,car}){
   // titre
   if(t<2.7){const k=back((t-.15)/.5),e=ease((t-2.3)/.4);if(k>0){x.save();x.translate(W/2,330-e*700);x.scale(k,k);x.rotate(-.03);x.shadowColor='#0005';x.shadowBlur=30;x.shadowOffsetY=12;x.fillStyle=SEA;rr(x,-440,-170,880,320,54);x.fill();x.shadowColor='transparent';x.textAlign='center';x.fillStyle='#fff';let f=150;font(x,f);while(x.measureText(title).width>800&&f>50)font(x,f-=4);x.fillText(title,0,10);x.fillStyle=YEL;font(x,66);x.fillText(date,0,100);x.restore()}}
   if(st>=0){const i=st,k=back((loc-.15)/.45),e=ease((loc-LEN[i]+.38)/.38),r=[-.05,.045,-.035,.05,-.045][i%5],wob=Math.sin(loc*14)*.05*Math.exp(-loc*3),q=stops[i];
-   if(k>0){if(cards[i].length)cards[i].slice(0,2).forEach((c,n)=>{const u=n?back((loc-2.5)/.45):k;if(u>0)polaroid(x,c,mix(W/2+n*26,X(mx),e),mix(620+n*22,Y(my),e),u*(1-e*.97),(n?-r*1.6:r+wob)+(1-u)*.7)});else sign(x,q.name,560,k*(1-e),r+wob);
+   if(k>0){if(cards[i].length)cards[i].slice(0,2).forEach((c,n)=>{const u=n?back((loc-SECOND[i])/.45):k;if(u>0)polaroid(x,c,mix(W/2+n*26,X(mx),e),mix(620+n*22,Y(my),e),u*(1-e*.97),(n?-r*1.6:r+wob)+(1-u)*.7)});else sign(x,q.name,560,k*(1-e),r+wob);
     if(e<.05)badge(x,150,cards[i].length?190:360,64*k,i+1)}
    if(q.fact&&e<.5)bubble(x,loc-1,q.fact,W/2,1478)}
   if(t>END){const k=back((t-END-.8)/.5);if(k>0){x.save();x.translate(W/2,250);x.scale(k,k);x.rotate(-.02);x.fillStyle=SEA;rr(x,-460,-150,920,310,54);x.fill();x.textAlign='center';x.fillStyle='#fff';font(x,112);x.fillText('Quelle balade !',0,-22);x.fillStyle=YEL;let f=72;font(x,f);while(x.measureText(stats).width>840)font(x,f-=2);x.fillText(stats,0,88);x.restore()}

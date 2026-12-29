@@ -1,7 +1,7 @@
 // Coquille : réseau d'abord (les mises à jour arrivent), cache si hors ligne.
 // Tuiles déjà vues : cache d'abord, plafonné.
 const SHELL = 'guideia-shell-1', TILES = 'guideia-tiles-1', MAX_TILES = 800;
-const FILES = ['./', 'app.js', 'lib.js', 'souvenir.js', 'film.js', 'video.js', 'vendor/mp4-muxer.js', 'vendor/patrick-hand.woff2', 'style.css', 'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/anthropic.js', 'icon-180.png', 'manifest.webmanifest'];
+const FILES = ['./', 'app.js', 'lib.js', 'souvenir.js', 'film.js', 'video.js', 'vendor/mp4-muxer.js', 'vendor/aac.worker.js', 'vendor/patrick-hand.woff2', 'style.css', 'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/anthropic.js', 'icon-180.png', 'manifest.webmanifest'];
 self.addEventListener('install', e => e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k.startsWith('guideia-') && k !== SHELL && k !== TILES) await caches.delete(k);
