@@ -2,35 +2,60 @@
 const RATE = 48000, FPS = 30;
 export const VW = 720, VH = 1280;
 
-// Petite ritournelle originale, avec un bruitage à chaque événement du film
-export function music(T, events) {
+export const MUSICS = [['joyeuse', 'Joyeuse (ukulélé)'], ['voyage', 'Voyage (accordéon)'], ['douce', 'Douce (piano)'], ['rythmee', 'Rythmée'], ['aucune', 'Juste les bruitages'], ['perso', 'Une musique de mon téléphone…']];
+// Musiques originales, composées ici, avec un bruitage à chaque événement du film. own : morceau choisi par l'utilisateur
+export function music(T, events, style = 'joyeuse', own = null) {
   const out = new Float32Array(Math.ceil(RATE * T)), hz = m => 440 * 2 ** ((m - 69) / 12), memo = new Map(), PI2 = 2 * Math.PI;
   const wave = (key, d, f) => { if (!memo.has(key)) { const b = new Float32Array(Math.floor(RATE * d)); for (let i = 0; i < b.length; i++) b[i] = f(i / RATE); memo.set(key, b); } return memo.get(key); };
   const add = (t, b, g) => { const o = Math.floor(t * RATE); for (let i = 0; i < b.length && o + i < out.length; i++) out[o + i] += b[i] * g; };
-  const pluck = (m, d = 0.9) => wave(`p${m}/${d}`, d, t => { let v = 0; for (let k = 1; k < 7; k++) v += Math.sin(PI2 * hz(m) * k * t) * Math.exp(-t * (4 + 2.6 * k)) / k ** 1.25; return v * Math.min(1, t * 400); });
+  const pluck = (m, d = 0.9, soft = 4) => wave(`p${m}/${d}/${soft}`, d, t => { let v = 0; for (let k = 1; k < 7; k++) v += Math.sin(PI2 * hz(m) * k * t) * Math.exp(-t * (soft + 2.6 * k)) / k ** 1.25; return v * Math.min(1, t * 400) * Math.min(1, (d - t) * 60); });
   const whistle = (m, d) => wave(`w${m}/${d}`, d, t => Math.sin(PI2 * hz(m) * t - 0.006 * hz(m) / 5.5 * Math.cos(PI2 * 5.5 * t)) * Math.min(1, t * 25) * Math.min(1, (d - t) * 14));
-  const tick = d => wave('t' + d, d, t => (Math.random() * 2 - 1) * 1.6 * Math.exp(-t * 90)), kick = wave('k', 0.16, t => Math.sin(PI2 * (55 * t + 25 * (1 - Math.exp(-t * 30)) / 6)) * Math.exp(-t * 18));
-  const b = 60 / 116, chords = [[48, [60, 64, 67, 72]], [55, [59, 62, 67, 71]], [57, [60, 64, 69, 72]], [53, [60, 65, 69, 72]]];
-  const tune = [[[0, 76, 1], [1, 79, 0.5], [1.5, 76, 0.5], [2, 72, 1.5]], [[0, 74, 1], [1, 79, 0.5], [1.5, 74, 0.5], [2, 71, 1.5]], [[0, 72, 1], [1, 76, 0.5], [1.5, 81, 0.5], [2, 79, 1.5]], [[0, 77, 0.5], [0.5, 76, 0.5], [1, 74, 1], [2, 72, 1.5]]];
-  let bar = 0;
-  for (; bar * 4 * b < T - 1.6; bar++) {
-    const t0 = bar * 4 * b, [bass, c] = chords[bar % 4];
-    add(t0, pluck(bass, 0.8), 0.3); add(t0 + 2 * b, pluck(bass - 5, 0.8), 0.3); add(t0, kick, 0.35); add(t0 + 2 * b, kick, 0.35);
-    for (const q of [0, 1, 1.5, 2.5, 3, 3.5]) c.forEach((m, j) => add(t0 + q * b + j * 0.011, pluck(m, 0.6), q % 1 ? 0.085 : 0.11));
-    for (let q = 0; q < 4; q++) add(t0 + (q + 0.5) * b, tick(0.05), 0.05);
-    add(t0 + b, tick(0.09), 0.13); add(t0 + 3 * b, tick(0.09), 0.13);
-    if (bar && (bar >> 2) % 3 !== 2) for (const [q, m, d] of tune[bar % 4]) add(t0 + q * b, whistle(m, d * b * 0.95), 0.1);
+  const reed = (m, d) => wave(`r${m}/${d}`, d, t => { let v = 0; for (let k = 1; k < 8; k++) v += (Math.sin(PI2 * hz(m) * k * t) + Math.sin(PI2 * hz(m) * 1.006 * k * t)) / (2 * k ** 1.1) * (k % 2 ? 1 : 0.6); return v * Math.min(1, t * 30) * Math.min(1, (d - t) * 18); });
+  const tick = d => wave('t' + d, d, t => (Math.random() * 2 - 1) * 1.6 * Math.exp(-t * 90)), clap = wave('c', 0.16, t => (Math.random() * 2 - 1) * Math.exp(-t * 32)), kick = wave('k', 0.16, t => Math.sin(PI2 * (55 * t + 25 * (1 - Math.exp(-t * 30)) / 6)) * Math.exp(-t * 18));
+  // beats par mesure, durée du temps, accompagnement d'une mesure, mélodie (4 mesures), accord final
+  const play = (beats, b, bar4, voice, tune, rest, last) => { let bar = 0; for (; bar * beats * b < T - 1.6; bar++) { const t0 = bar * beats * b; bar4(t0, bar, b); if (bar && !rest(bar)) for (const [q, m, d] of tune[bar % tune.length]) voice(t0 + q * b, m, d * b); } last.forEach((m, j) => add(bar * beats * b + j * 0.03, pluck(m, 1.6), 0.2)); };
+  if (own) { // en boucle si le film est plus long
+    let top = 0; for (const v of own) top = Math.max(top, Math.abs(v)); const g = 0.75 / (top || 1); for (let i = 0; i < out.length; i++) out[i] = own[i % own.length] * g;
+  } else if (style === 'joyeuse') {
+    const c = [[48, [60, 64, 67, 72]], [55, [59, 62, 67, 71]], [57, [60, 64, 69, 72]], [53, [60, 65, 69, 72]]];
+    play(4, 60 / 116, (t, n, b) => { const [bass, ch] = c[n % 4]; add(t, pluck(bass, 0.8), 0.3); add(t + 2 * b, pluck(bass - 5, 0.8), 0.3); add(t, kick, 0.35); add(t + 2 * b, kick, 0.35);
+      for (const q of [0, 1, 1.5, 2.5, 3, 3.5]) ch.forEach((m, j) => add(t + q * b + j * 0.011, pluck(m, 0.6), q % 1 ? 0.085 : 0.11));
+      for (let q = 0; q < 4; q++) add(t + (q + 0.5) * b, tick(0.05), 0.05); add(t + b, tick(0.09), 0.13); add(t + 3 * b, tick(0.09), 0.13); },
+    (t, m, d) => add(t, whistle(m, d * 0.95), 0.1), [[[0, 76, 1], [1, 79, 0.5], [1.5, 76, 0.5], [2, 72, 1.5]], [[0, 74, 1], [1, 79, 0.5], [1.5, 74, 0.5], [2, 71, 1.5]], [[0, 72, 1], [1, 76, 0.5], [1.5, 81, 0.5], [2, 79, 1.5]], [[0, 77, 0.5], [0.5, 76, 0.5], [1, 74, 1], [2, 72, 1.5]]], n => (n >> 2) % 3 === 2, [48, 60, 64, 67, 72, 76]);
+  } else if (style === 'voyage') { // valse
+    const c = [[45, [57, 60, 64]], [50, [57, 62, 65]], [52, [56, 59, 64]], [45, [57, 60, 64]], [53, [57, 60, 65]], [48, [55, 60, 64]], [52, [56, 59, 62]], [45, [57, 60, 64]]];
+    play(3, 60 / 168, (t, n, b) => { const [bass, ch] = c[n % 8]; add(t, pluck(bass, 0.9), 0.4); add(t, kick, 0.2); for (const q of [1, 2]) { ch.forEach(m => add(t + q * b, reed(m, b * 0.5), 0.045)); add(t + q * b, tick(0.05), 0.05); } },
+      (t, m, d) => add(t, reed(m, d * 0.95), 0.11), [[[0, 76, 1.5], [1.5, 74, 0.5], [2, 72, 1]], [[0, 74, 2], [2, 77, 1]], [[0, 76, 1], [1, 74, 1], [2, 71, 1]], [[0, 72, 2.5]], [[0, 72, 1], [1, 77, 1], [2, 81, 1]], [[0, 79, 2], [2, 76, 1]], [[0, 74, 1], [1, 71, 1], [2, 68, 1]], [[0, 69, 2.6]]], n => (n >> 3) % 3 === 2, [45, 57, 60, 64, 69]);
+  } else if (style === 'douce') {
+    const c = [[48, [60, 64, 67, 71]], [45, [60, 64, 67, 72]], [53, [60, 65, 69, 72]], [43, [59, 62, 67, 74]]];
+    play(4, 60 / 76, (t, n, b) => { const [bass, ch] = c[n % 4]; add(t, pluck(bass, 3, 0.4), 0.32); [0, 1, 2, 3, 2, 1, 2, 1].forEach((k, q) => add(t + q * b / 2, pluck(ch[k], 1.8, 0.9), 0.13)); },
+      (t, m, d) => add(t, pluck(m, Math.max(1.6, d), 0.6), 0.2), [[[0, 79, 2], [2, 76, 2]], [[0, 72, 1], [1, 74, 1], [2, 76, 2]], [[0, 81, 2], [2, 79, 1], [3, 77, 1]], [[0, 74, 3]]], n => (n >> 2) % 3 === 2, [48, 60, 64, 67, 72]);
+  } else if (style === 'rythmee') {
+    const c = [[45, [60, 64, 69]], [41, [60, 65, 69]], [48, [60, 64, 67]], [43, [59, 62, 67]]];
+    play(4, 60 / 122, (t, n, b) => { const [bass, ch] = c[n % 4]; for (let q = 0; q < 4; q++) { add(t + q * b, kick, 0.5); add(t + (q + 0.5) * b, tick(0.05), 0.1); } add(t + b, clap, 0.2); add(t + 3 * b, clap, 0.2);
+      for (const q of [0, 0.75, 1.5, 2.5, 3.25]) add(t + q * b, pluck(bass - (q === 2.5 ? 0 : 12) + 12, 0.35), 0.36); for (const q of [0.5, 1.5, 2.5, 3.5]) ch.forEach(m => add(t + q * b, pluck(m + 12, 0.25, 9), 0.09)); },
+    (t, m, d) => add(t, reed(m, d * 0.8), 0.085), [[[0, 76, 0.5], [0.75, 76, 0.5], [1.5, 79, 0.5], [2, 81, 1]], [[0, 81, 0.5], [0.75, 79, 0.5], [1.5, 77, 0.5], [2, 76, 1]], [[0, 79, 0.5], [0.75, 76, 0.5], [1.5, 74, 0.5], [2, 72, 1]], [[0, 74, 0.5], [0.75, 76, 0.5], [1.5, 74, 0.5], [2, 71, 1]]], n => (n >> 2) % 3 === 2, [45, 57, 60, 64, 69]);
   }
-  [48, 60, 64, 67, 72, 76].forEach((m, j) => add(bar * 4 * b + j * 0.03, pluck(m, 1.6), 0.2));
-  for (let i = 0; i < out.length; i++) out[i] *= Math.min(1, Math.max(0, (T - i / RATE) / 0.8));
+  for (let i = 0; i < out.length; i++) out[i] *= Math.min(1, Math.max(0, (T - i / RATE) / (own ? 2 : 0.8)));
   for (const [k, t] of events) {
     if (k === 'pop') add(t, wave('pop', 0.11, u => Math.sin(PI2 * (260 * u + 2600 * u * u)) * Math.exp(-u * 24)), 0.4);
     if (k === 'ding') for (const m of [84, 91]) add(t, pluck(m, 0.8), 0.13);
     if (k === 'tada') [72, 76, 79, 84].forEach((m, j) => add(t + j * 0.09, pluck(m, 1.2), 0.22));
   }
   let top = 0; for (let i = 0; i < out.length; i++) { out[i] = Math.tanh(out[i] * 1.1); top = Math.max(top, Math.abs(out[i])); }
-  for (let i = 0; i < out.length; i++) out[i] *= 0.8 / (top || 1);
+  const g = Math.min(3, 0.8 / (top || 1)); for (let i = 0; i < out.length; i++) out[i] *= g;
   return out;
+}
+// Morceau du téléphone : 4 minutes au plus, en mono
+export async function readMusic(file) {
+  const O = window.OfflineAudioContext || window.webkitOfflineAudioContext, a = await new O(1, 1, RATE).decodeAudioData(await file.arrayBuffer()), n = Math.min(a.length, RATE * 240), out = new Float32Array(n);
+  for (let c = 0; c < a.numberOfChannels; c++) { const d = a.getChannelData(c); for (let i = 0; i < n; i++) out[i] += d[i] / a.numberOfChannels; }
+  if (!n) throw new Error('vide'); return out;
+}
+export function wav(s) { // pour l'écoute d'un extrait
+  const v = new DataView(new ArrayBuffer(44 + s.length * 2)), w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + s.length * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, RATE, true); v.setUint32(28, RATE * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, s.length * 2, true);
+  for (let i = 0; i < s.length; i++) v.setInt16(44 + i * 2, s[i] * 32767, true); return new Blob([v], { type: 'audio/wav' });
 }
 
 // Son AAC, lu partout : encodeur fourni avec l'application, car celui des téléphones manque ou reste muet
@@ -94,12 +119,12 @@ async function live(film, canvas, sound, type, audio, progress, signal) {
 }
 
 // audio : AudioContext créé pendant l'appui sur le bouton (exigé par l'iPhone)
-export async function record(film, audio, progress, signal) {
-  const canvas = document.createElement('canvas'); canvas.width = VW; canvas.height = VH; const sound = music(film.T, film.events);
+export async function record(film, audio, progress, signal, style, own) {
+  const canvas = document.createElement('canvas'); canvas.width = VW; canvas.height = VH; const sound = music(film.T, film.events, style, own);
   const base = /* sous 16 Mo, limite de WhatsApp */ { width: VW, height: VH, bitrate: Math.round(Math.max(8e5, Math.min(2e6, 12.5e6 * 8 / film.T))), framerate: FPS }, vcfg = await canEncode(window.VideoEncoder, ['avc1.4d0028', 'avc1.42001f', 'vp09.00.31.08'].map(codec => ({ codec, ...base })));
-  const sounds = l => canEncode(window.AudioEncoder, l.map(codec => ({ codec, sampleRate: RATE, numberOfChannels: 1, bitrate: 128000 }))), own = vcfg && await aacTrack(sound, signal).catch(e => { if (e.name === 'AbortError') throw e; console.warn('Son :', e.message); return null; }), aac = own ? null : await sounds(['mp4a.40.2']);
+  const sounds = l => canEncode(window.AudioEncoder, l.map(codec => ({ codec, sampleRate: RATE, numberOfChannels: 1, bitrate: 128000 }))), track = vcfg && await aacTrack(sound, signal).catch(e => { if (e.name === 'AbortError') throw e; console.warn('Son :', e.message); return null; }), aac = track ? null : await sounds(['mp4a.40.2']);
   const type = window.MediaRecorder && audio && HTMLCanvasElement.prototype.captureStream && ['video/mp4', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
-  const ways = [vcfg && (own || aac) && (() => fast(film, canvas, sound, vcfg, aac, progress, signal, own)), type === 'video/mp4' && (() => live(film, canvas, sound, type, audio, progress, signal)),
+  const ways = [vcfg && (track || aac) && (() => fast(film, canvas, sound, vcfg, aac, progress, signal, track)), type === 'video/mp4' && (() => live(film, canvas, sound, type, audio, progress, signal)),
     vcfg && (async () => { film.mute = true; return fast(film, canvas, sound, vcfg, await sounds(['opus']), progress, signal); }), type && type !== 'video/mp4' && (() => live(film, canvas, sound, type, audio, progress, signal))].filter(Boolean);
   let last = new Error('Ce téléphone ne sait pas fabriquer de vidéo.');
   for (const way of ways) try { return await way(); } catch (e) { if (e.name === 'AbortError' || document.hidden) throw e; console.warn('Vidéo, autre méthode :', e.message); last = e; }

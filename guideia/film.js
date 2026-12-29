@@ -4,7 +4,7 @@ import { spread } from './lib.js';
 export const W=1080,H=1920;
 const SEA='#0d3b4f',RED='#e4572e',YEL='#ffc83d',CREAM='#fff8ec';
 const cl=(v,a=0,b=1)=>Math.min(b,Math.max(a,v)),mix=(a,b,k)=>a+(b-a)*k,ease=k=>(k=cl(k))*k*(3-2*k),back=k=>{k=cl(k);const c=1.9;return 1+(c+1)*(k-1)**3+c*(k-1)**2};
-export function film({path:P,stops,title,date,stats,car}){
+export function film({path:P,stops,title,date,stats,car,hero}){
  const INTRO=2.8,WALK=1.7,OUT=4.4,N=stops.length,X0=[INTRO],// la bulle arrive après 1 s, puis on laisse le temps de la lire à voix basse
   LEN=stops.map(s=>Math.max(s.photos.length>1?.7+1.7*s.photos.length:3,s.fact?3+Math.max(1.5,s.fact.length/13):0)),EACH=LEN.map((l,i)=>(l-.55)/Math.max(1,stops[i].photos.length)),TINY=stops.length>9?155:215;
  for(let i=1;i<N;i++)X0.push(X0[i-1]+LEN[i-1]+WALK);
@@ -36,6 +36,20 @@ export function film({path:P,stops,title,date,stats,car}){
   x.fillStyle='#2a1c14';x.beginPath();x.arc(13,-130,3.4,0,7);x.fill();x.strokeStyle='#2a1c14';x.lineWidth=3;x.beginPath();x.arc(11,-122,8,.2,1.7);x.stroke();
   x.fillStyle='#ff9a8a88';x.beginPath();x.arc(3,-118,5,0,7);x.fill();
   x.fillStyle=YEL;x.beginPath();x.ellipse(2,-145,38,9,-.06,0,7);x.fill();x.beginPath();x.ellipse(1,-150,23,21,0,Math.PI,0);x.fill();x.strokeStyle=RED;x.lineWidth=6;x.beginPath();x.moveTo(-21,-149);x.lineTo(23,-150);x.stroke();x.restore()}
+ // Le voyageur qui se filme : casquette, chemise ouverte, caméra à bout de bras
+ function vlogger(x,px,py,s,t,moving,dir,hop){
+  const c=moving?Math.sin(t*15):0,bob=moving?Math.abs(Math.sin(t*15))*8:Math.sin(t*3)*2;
+  x.save();x.translate(px,py);x.scale(s,s);x.fillStyle='#0004';x.beginPath();x.ellipse(0,0,36-hop*.1,10,0,0,7);x.fill();x.scale(dir,1);x.translate(0,-bob-hop);x.rotate(moving?.05:0);
+  x.lineCap=x.lineJoin='round';const limb=(col,w,pts)=>{x.strokeStyle=col;x.lineWidth=w;x.beginPath();x.moveTo(...pts[0]);pts.slice(1).forEach(p=>x.lineTo(...p));x.stroke()};
+  limb('#f0b68c',10,[[-6,-92],[-c*16-12,-72],[-c*24-10,-54]]);
+  limb('#41658a',14,[[0,-50],[-c*17,-26],[-c*27,-6]]);limb('#4d78a3',14,[[0,-50],[c*17,-26],[c*27,-6]]);limb('#7a4a2b',12,[[-c*27,-5],[-c*27+11,-5]]);limb('#7a4a2b',12,[[c*27,-5],[c*27+11,-5]]);
+  x.fillStyle='#8a6d3b';rr(x,-40,-106,28,56,12);x.fill();x.fillStyle='#c9a35b';rr(x,-41,-114,30,12,6);x.fill(); // sac et duvet roulé
+  x.fillStyle='#fff';rr(x,-20,-106,42,60,15);x.fill();x.fillStyle='#d8452b';rr(x,-22,-106,28,62,13);x.fill();x.beginPath();x.moveTo(16,-104);x.lineTo(23,-98);x.lineTo(24,-48);x.lineTo(15,-46);x.fill();
+  x.fillStyle='#f6c39b';x.beginPath();x.arc(4,-130,27,0,7);x.fill();x.fillStyle='#5a3b22';x.beginPath();x.arc(-3,-134,27,1.9,4.9);x.fill();
+  x.fillStyle='#2a1c14';for(const e of[9,21]){x.beginPath();x.arc(e,-132,3.2,0,7);x.fill()}x.fillStyle='#fff';x.strokeStyle='#8d3b2c';x.lineWidth=2.5;x.beginPath();x.arc(14,-121,9,0,Math.PI);x.closePath();x.fill();x.stroke();
+  x.fillStyle='#2f9e6e';x.beginPath();x.arc(3,-139,27,Math.PI*1.02,Math.PI*1.98);x.fill();limb('#2f9e6e',7,[[24,-141],[42,-138]]);
+  const h=Math.sin(t*4)*3;limb('#d8452b',13,[[6,-94],[24,-92]]);limb('#f6c39b',10,[[24,-92],[52,-104+h]]);limb('#333',5,[[52,-100+h],[64,-122+h]]); // bras, perche
+  x.save();x.translate(68,-130+h);x.rotate(-.12);x.fillStyle='#22303a';rr(x,-14,-13,32,26,6);x.fill();x.fillStyle='#8fd0ea';x.beginPath();x.arc(-13,0,8,0,7);x.fill();x.strokeStyle='#22303a';x.lineWidth=3;x.stroke();if(Math.sin(t*7)>-.2){x.fillStyle='#ff3b30';x.beginPath();x.arc(10,-6,4,0,7);x.fill()}x.restore();x.restore()}
  // Polaroids dessinés une seule fois : les ombres coûtent cher sur un téléphone
  const card=(im,name)=>{const c=document.createElement('canvas');c.width=700;c.height=770;const x=c.getContext('2d');x.scale(.75,.75);x.translate(467,500);
   x.shadowColor='#0007';x.shadowBlur=30;x.shadowOffsetY=12;x.fillStyle='#fff';rr(x,-400,-440,800,900,14);x.fill();x.shadowColor='transparent';x.drawImage(im,-360,-400,720,720);
@@ -73,7 +87,7 @@ export function film({path:P,stops,title,date,stats,car}){
   const mv=st<0&&t>INTRO&&t<END,a2=at(Math.min(d+6,TOT)),a1=at(Math.max(0,d-6)),dir=a2[0]<a1[0]-1&&mv?-1:1;let py=Y(my),hop=0;
   if(t<1.7){const k=cl((t-.9)/.55);py=mix(-250,Y(my),k*k);if(k>=1)hop=Math.abs(Math.sin((t-1.45)*12))*30*Math.exp(-(t-1.45)*6)}
   if(st>=0)hop=Math.abs(Math.sin(loc*9))*26*(1-ease((loc-.2)/.9));if(t>END+1)hop=Math.abs(Math.sin((t-END)*8))*34;
-  (car?auto:walker)(x,X(mx),py-(t>END?0:8),mix(1.55,1.15,o),t,mv,dir,hop);
+  (car?auto:hero==='camera'?vlogger:walker)(x,X(mx),py-(t>END?0:8),mix(1.55,1.15,o),t,mv,dir,hop);
   // titre
   if(t<2.7){const k=back((t-.15)/.5),e=ease((t-2.3)/.4);if(k>0){x.save();x.translate(W/2,330-e*700);x.scale(k,k);x.rotate(-.03);x.shadowColor='#0005';x.shadowBlur=30;x.shadowOffsetY=12;x.fillStyle=SEA;rr(x,-440,-170,880,320,54);x.fill();x.shadowColor='transparent';x.textAlign='center';x.fillStyle='#fff';let f=150;font(x,f);while(x.measureText(title).width>800&&f>50)font(x,f-=4);x.fillText(title,0,10);x.fillStyle=YEL;font(x,66);x.fillText(date,0,100);x.restore()}}
   if(st>=0){const i=st,k=back((loc-.15)/.45),e=ease((loc-LEN[i]+.38)/.38),r=[-.05,.045,-.035,.05,-.045][i%5],wob=Math.sin(loc*14)*.05*Math.exp(-loc*3),q=stops[i];
