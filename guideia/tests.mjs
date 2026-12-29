@@ -27,6 +27,11 @@ assert.deepEqual(rankVoices([v('Eddy'), v('Amélie', 'fr-CA'), v('Samantha', 'en
 const cc = customCircuit(JSON.stringify({ name: 'Test', intro: '', stops: [{ id: 2, why: 'a' }, { id: 999, why: 'inventé' }, { id: 6, why: 'b' }, { id: 2, why: 'doublon' }] }), walk);
 assert.deepEqual(cc.stops.map(p => p.id).sort(), [2, 6]); assert.equal(cc.stops.find(p => p.id === 2).why, 'a');
 assert.equal(customCircuit('{"stops":[{"id":999}]}', walk), null); assert.equal(customCircuit('pas du json', walk), null); assert.equal(customCircuit('null', walk), null);
+{ // une photo rattachée à la main va à l'endroit choisi, même si un autre est plus près
+  const v = [{ title: 'A', lat: 46.1557, lon: -1.1527, t: 1, text: 'x' }, { title: 'B', lat: 46.1560, lon: -1.1527, t: 2, text: 'y' }];
+  const r = journal(v, [{ id: 9, lat: 46.1557, lon: -1.1527, on: 'B' }, { id: 10, lat: 46.1558, lon: -1.1527, on: 'C' }, { id: 11, lat: 46.1558, lon: -1.1527, on: 'C' }]);
+  if (r.map(s => s.title + s.photos.length).join() !== 'A0,B1,C2') throw new Error('photos rattachées : ' + r.map(s => s.title + s.photos.length));
+}
 const js = journal([{ title: 'Tour', lat: 46.1557, lon: -1.1527, t: 100, text: 'x' }, { title: 'Tour', lat: 46.1558, lon: -1.1527, t: 120, text: 'y' }], [{ id: 150, lat: 46.1558, lon: -1.1527 }, { id: 50, lat: 46.17, lon: -1.16 }, { id: 60, lat: 46.17, lon: -1.16 }, { id: 200 }]);
 assert.deepEqual(js.map(s => [s.title, s.photos.length]), [['En chemin', 2], ['Tour', 1], ['Sans position', 1]]);
 const bx = { x: 100, y: 200, w: 800, h: 900 }, fr = frame([{ lat: 46.15, lon: -1.16 }, { lat: 46.17, lon: -1.14 }], bx);

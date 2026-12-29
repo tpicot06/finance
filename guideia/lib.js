@@ -144,12 +144,17 @@ export function journal(visits, photos) {
     if (same) same.text += '\n' + v.text; else steps.push({ title: v.title, lat: v.lat, lon: v.lon, t: v.t, text: v.text, photos: [] });
   }
   for (const p of photos) {
+    if (p.on) continue;
     const best = p.lat == null ? null : steps.map(s => [dist(s, p), s]).sort((a, b) => a[0] - b[0])[0];
     if (best && best[0] < 150) best[1].photos.push(p); else loose.push(p);
   }
   for (const g of groupNear(loose, 60)) steps.push({ title: g.items.find(p => p.label)?.label || 'En chemin', lat: g.lat, lon: g.lon, t: g.items[0].id, text: '', photos: g.items });
   const lost = loose.filter(p => p.lat == null);
   if (lost.length) steps.push({ title: 'Sans position', t: lost[0].id, text: '', photos: lost });
+  for (const p of photos.filter(p => p.on)) { // rattachées à la main : l'endroit choisi l'emporte sur la distance
+    const s = steps.find(s => s.title === p.on && (p.lat == null ? s.lat == null : s.lat != null && dist(s, p) < 150));
+    if (s) s.photos.push(p); else steps.push({ title: p.on, lat: p.lat, lon: p.lon, t: p.id, text: '', photos: [p] });
+  }
   return steps.sort((a, b) => a.t - b.t);
 }
 export const mercator = (lat, lon, z) => { const n = 256 * 2 ** z, s = Math.sin(lat * Math.PI / 180); return [(lon + 180) / 360 * n, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n]; };

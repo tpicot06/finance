@@ -48,8 +48,8 @@
   <button id="btn-photo">Photo</button>
   <button id="btn-book">Carnet</button>
 </nav>
-<input id="file" type="file" accept="image/*" capture="environment" hidden>
-<dialog id="zoom"><img alt=""><p></p><button type="button">Fermer</button></dialog>
+<input id="file" type="file" accept="image/*" capture="environment" hidden><input id="album" type="file" accept="image/*" multiple hidden>
+<dialog id="zoom"><img alt=""><p></p><button type="button">Fermer</button> <button type="button" id="unpin">Retirer</button></dialog>
 <dialog id="preview"><button type="button">Fermer</button><iframe title="Aperçu de la page souvenir" sandbox=""></iframe></dialog>
 <div id="toast" role="status" hidden></div>
 

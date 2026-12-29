@@ -407,7 +407,8 @@ function renderGuide() {
     el('div', { className: 'actions' },
       g.text || g.busy ? el('button', { id: 'btn-voice', className: 'main', onclick: () => voice.playing ? voice.stop() : voice.play() }) : el('button', { className: 'main', textContent: 'Lancer le guide', onclick: () => tell() }),
       !g.here && el('a', { href: `https://maps.apple.com/?daddr=${p.lat},${p.lon}&dirflg=${cfg.transport === 'pied' ? 'w' : 'd'}`, target: '_blank', rel: 'noopener', textContent: 'Y aller' }),
-      el('a', { href: askClaudeUrl(p), target: '_blank', rel: 'noopener', textContent: 'Ouvrir dans Claude' })),
+      el('a', { href: askClaudeUrl(p), target: '_blank', rel: 'noopener', textContent: 'Ouvrir dans Claude' }),
+      trip && el('button', { type: 'button', textContent: 'Ajouter mes photos', onclick: () => pickPhotos(trip, p) })),
     g.busy && !g.text && el('p', { className: 'wait', textContent: cfg.key ? 'Claude prépare le récit…' : 'Je lis Wikipédia…' }), g.error && el('p', { className: 'err', textContent: g.error }),
     el('div', { id: 'guide-text' }), g.wiki && !g.busy && keyHint(),
     p.id && g.text && !g.busy && el('p', { className: 'src' }, 'D’après ', el('a', { href: 'https://fr.wikipedia.org/?curid=' + p.id, target: '_blank', rel: 'noopener', textContent: 'Wikipédia' }), ' (CC BY-SA). L’IA peut se tromper.'),
@@ -416,14 +417,35 @@ function renderGuide() {
 }
 
 /* ---------- Photos ---------- */
+async function readPhoto(f) {
+  const src = URL.createObjectURL(f);
+  try {
+    const im = await loadImg(src), k = Math.min(1, 1400 / Math.max(im.naturalWidth, im.naturalHeight)), c = el('canvas', { width: Math.round(im.naturalWidth * k), height: Math.round(im.naturalHeight * k) });
+    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+    const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.85)); if (!blob) throw new Error('image illisible'); return blob;
+  } finally { URL.revokeObjectURL(src); }
+}
+// Photos choisies dans la photothèque et rattachées à un endroit précis de la visite
+function pickPhotos(t, place, done) {
+  const input = $('album');
+  input.onchange = async () => {
+    const list = [...input.files]; input.value = ''; if (!list.length) return;
+    let n = 0, bad = 0, full = false; toast(list.length > 1 ? `J’ajoute ${list.length} photos…` : 'J’ajoute la photo…', 60000);
+    for (const f of list) {
+      let blob; try { blob = await readPhoto(f); } catch { bad++; continue; }
+      const id = Math.max(Date.now(), ...t.photos.map(x => x + 1));
+      try { await put('photos', { id, blob, lat: place.lat, lon: place.lon, label: place.title, on: place.title }); t.photos.push(id); await put('trips', t); n++; } catch { if (t.photos.at(-1) === id) t.photos.pop(); full = true; break; }
+    }
+    toast([n && `${n} photo${n > 1 ? 's' : ''} ajoutée${n > 1 ? 's' : ''} : ${place.title}.`, bad && `${bad} illisible${bad > 1 ? 's' : ''}.`, full && 'Stockage du téléphone plein.'].filter(Boolean).join(' '), 5000);
+    if (n) done?.();
+  };
+  input.click();
+}
 $('btn-photo').onclick = () => $('file').click();
 $('file').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   try {
-    const src = URL.createObjectURL(f), im = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = src; });
-    const k = Math.min(1, 1400 / Math.max(im.naturalWidth, im.naturalHeight)), c = el('canvas', { width: Math.round(im.naturalWidth * k), height: Math.round(im.naturalHeight * k) });
-    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(src);
-    const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.85));
+    const blob = await readPhoto(f);
     try { await getPos(); } catch {}
     const near = pos && pois.map(p => [dist(pos, p), p]).sort((a, b) => a[0] - b[0])[0];
     const ph = { id: Date.now(), blob, lat: pos?.lat, lon: pos?.lon, label: near && near[0] < 150 ? near[1].title : '' };
@@ -442,9 +464,11 @@ $('btn-book').onclick = async () => {
   show(back(), el('h1', { textContent: 'Carnet' }), trips.length ? null : el('p', { textContent: 'Vos visites apparaîtront ici, avec le trajet et les photos. Tout reste sur ce téléphone.' }),
     el('ul', { className: 'list' }, ...trips.map(t => el('li', {}, el('button', { type: 'button', onclick: () => openTrip(t) }, el('span', {}, el('b', { textContent: t.title + (trip?.id === t.id ? ' (en cours)' : '') }), el('small', { textContent: `${day(t.start)}, ${fmtDist(trackLen(t))}, ${t.visits.length} lieux, ${t.photos.length} photos` })))))));
 };
-function zoomPhoto(p) {
+function zoomPhoto(p, remove) {
   const d = $('zoom'), i = d.querySelector('img'), u = URL.createObjectURL(p.blob); i.src = u; i.alt = p.label || 'Photo';
-  d.querySelector('p').textContent = [p.label, new Date(p.id).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })].filter(Boolean).join(', ');
+  d.querySelector('p').textContent = [p.label, !p.on && new Date(p.id).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })].filter(Boolean).join(', ');
+  const b = $('unpin'); b.textContent = 'Retirer'; let sure = false;
+  b.onclick = e => { e.stopPropagation(); if (!sure) { sure = true; b.textContent = 'Confirmer'; return; } d.close(); remove(); };
   d.onclose = () => URL.revokeObjectURL(u); d.showModal();
 }
 $('preview').querySelector('button').onclick = () => $('preview').close();
@@ -454,6 +478,7 @@ function leaveTrip() { // retour à la carte de visite
   tripLayer.clearLayers(); poiLayer.addTo(map); routeLayer.addTo(map); trip ? drawTrack(trip.track) : trackLayer.clearLayers();
 }
 async function openTrip(t) {
+  if (trip?.id === t.id) t = trip; // visite en cours : ne pas écraser la trace avec une copie
   view = 'trip'; guide = null; setFollow(false);
   const photos = (await Promise.all(t.photos.map(id => get('photos', id).catch(() => null)))).filter(Boolean), steps = journal(t.visits, photos);
   if (view !== 'trip') return;
@@ -502,7 +527,12 @@ async function openTrip(t) {
   show(back(), el('h1', { textContent: t.title }), el('p', { className: 'sub', textContent: `${day(t.start)}, ${fmtDist(trackLen(t))}${t.end ? ', ' + fmtDur((t.end - t.start) / 1000) : ''}, ${photos.length} photo${photos.length > 1 ? 's' : ''}` }),
     el('ol', { className: 'journal' }, ...steps.map((s, n) => el('li', { id: 'step-' + n },
       el('button', { type: 'button', className: 'step', onclick: () => { if (s.lat != null) map.setView([s.lat, s.lon], 17); $('sheet').scrollTo({ top: $('step-' + n).offsetTop - 12, behavior: 'smooth' }); } }, el('i', { textContent: n + 1 }), el('span', {}, el('b', { textContent: s.title }), el('small', { textContent: hour(s.t) }))),
-      s.photos.length ? el('div', { className: 'strip' }, ...s.photos.map(p => el('button', { type: 'button', 'aria-label': 'Agrandir la photo', onclick: () => zoomPhoto(p) }, picture(p)))) : null,
+      s.photos.length ? el('div', { className: 'strip' }, ...s.photos.map(p => el('button', { type: 'button', 'aria-label': 'Agrandir la photo', onclick: () => zoomPhoto(p, async () => {
+        t.photos = t.photos.filter(x => x !== p.id);
+        try { await put('trips', t); await del('photos', p.id); toast('Photo retirée du carnet.'); } catch { toast('La photo n’a pas pu être retirée.'); }
+        if (view === 'trip') openTrip(t);
+      }) }, picture(p)))) : null,
+      el('button', { type: 'button', className: 'link add', textContent: 'Ajouter mes photos', onclick: () => pickPhotos(t, s, () => { if (view === 'trip') openTrip(t); }) }),
       s.text && el('details', {}, el('summary', { textContent: 'Relire le récit' }), ...s.text.split(/\n+/).map(x => el('p', { textContent: x })))))),
     el('h2', { textContent: 'À partager' }), el('p', { textContent: 'Une page avec la carte, vos photos et un court récit de chaque étape. Elle s’ouvre partout, même sans connexion.' }), pageBox,
     el('h2', { textContent: 'Message et images' }), area, el('div', { className: 'actions' }, share, cfg.key && write), cardBox,
