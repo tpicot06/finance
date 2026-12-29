@@ -6,14 +6,14 @@ const SEA='#0d3b4f',RED='#e4572e',YEL='#ffc83d',CREAM='#fff8ec';
 const cl=(v,a=0,b=1)=>Math.min(b,Math.max(a,v)),mix=(a,b,k)=>a+(b-a)*k,ease=k=>(k=cl(k))*k*(3-2*k),back=k=>{k=cl(k);const c=1.9;return 1+(c+1)*(k-1)**3+c*(k-1)**2};
 export function film({path:P,stops,title,date,stats,car}){
  const INTRO=2.8,WALK=1.7,OUT=4.4,N=stops.length,X0=[INTRO],// la bulle arrive après 1 s, puis on laisse le temps de la lire à voix basse
-  LEN=stops.map(s=>Math.max(s.photos.length>1?5.2:3,s.fact?3+Math.max(1.5,s.fact.length/13):0)),SECOND=LEN.map(l=>Math.max(2.5,l*.48));
+  LEN=stops.map(s=>Math.max(s.photos.length>1?.7+1.7*s.photos.length:3,s.fact?3+Math.max(1.5,s.fact.length/13):0)),EACH=LEN.map((l,i)=>(l-.55)/Math.max(1,stops[i].photos.length)),TINY=stops.length>9?155:215;
  for(let i=1;i<N;i++)X0.push(X0[i-1]+LEN[i-1]+WALK);
  const S=i=>X0[i],D=stops.map(s=>s.at),L=[0];for(let i=1;i<P.length;i++)L.push(L[i-1]+Math.hypot(P[i][0]-P[i-1][0],P[i][1]-P[i-1][1]));
  const TOT=L.at(-1),at=d=>{let a=0,b=P.length-1;while(b-a>1){const m=(a+b)>>1;L[m]<d?a=m:b=m}const k=cl((d-L[a])/((L[b]-L[a])||1));return[mix(P[a][0],P[b][0],k),mix(P[a][1],P[b][1],k)]};
  const END=S(N-1)+LEN[N-1],T=END+OUT,xs=P.map(p=>p[0]),ys=P.map(p=>p[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
  const over={x:(x0+x1)/2,y:(y0+y1)/2,s:Math.min(1.25,(W-260)/Math.max(1,x1-x0),880/Math.max(1,y1-y0))};
  const dist=t=>{if(t>END)return mix(D[N-1],TOT,ease((t-END)/1));for(let i=0;i<N;i++){const a=S(i)+LEN[i];if(t<a)return D[i];if(i<N-1&&t<a+WALK)return mix(D[i],D[i+1],ease((t-a)/WALK))}return D[N-1]};
- const events=[];stops.forEach((s,i)=>{events.push(['pop',S(i)+.15]);if(s.fact)events.push(['ding',S(i)+1]);if(s.photos.length>1)events.push(['pop',S(i)+SECOND[i]])});events.push(['tada',END+.7]);
+ const events=[];stops.forEach((s,i)=>{events.push(['pop',S(i)+.15]);if(s.fact)events.push(['ding',S(i)+1]);for(let n=1;n<s.photos.length;n++)events.push(['pop',S(i)+.15+n*EACH[i]])});events.push(['tada',END+.7]);
  // Cadrage de la carte à l'instant t
  const cam=t=>{const d=dist(t),[mx,my]=at(d),st=stops.findIndex((_,i)=>t>=S(i)&&t<S(i)+LEN[i]),loc=st<0?0:t-S(st),o=t<INTRO?1-ease((t-1.9)/.9):t>END?ease((t-END)/1.1):0;
   let sy=.62;if(st>=0)sy=mix(.62,.925,Math.min(ease(loc/.45),1-ease((loc-LEN[st]+.4)/.4)));
@@ -40,8 +40,10 @@ export function film({path:P,stops,title,date,stats,car}){
  const card=(im,name)=>{const c=document.createElement('canvas');c.width=700;c.height=770;const x=c.getContext('2d');x.scale(.75,.75);x.translate(467,500);
   x.shadowColor='#0007';x.shadowBlur=30;x.shadowOffsetY=12;x.fillStyle='#fff';rr(x,-400,-440,800,900,14);x.fill();x.shadowColor='transparent';x.drawImage(im,-360,-400,720,720);
   x.fillStyle=SEA;x.textAlign='center';let f=76;font(x,f);while(x.measureText(name).width>720&&f>34)font(x,f-=2);x.fillText(name,0,410);x.fillStyle='#ffe08acc';x.rotate(-.05);x.fillRect(-95,-470,190,58);return c};
- const cards=stops.map(s=>s.photos.map(p=>card(p,s.name)));
- const polaroid=(x,c,cx,cy,s,rot)=>{x.save();x.translate(cx,cy);x.rotate(rot);x.scale(s/.75,s/.75);x.drawImage(c,-350,-375);x.restore()};
+ // Seules celles de l'étape en cours restent en mémoire, plus une miniature par étape pour la fin
+ const mini=stops.map(s=>{if(!s.photos.length)return null;const c=document.createElement('canvas');c.width=210;c.height=231;c.getContext('2d').drawImage(card(s.photos[0],s.name),0,0,210,231);return c});
+ let hot=-1,cards=[];const deck=i=>{if(hot!==i){hot=i;cards.forEach(c=>c&&(c.width=0));cards=[]}return n=>cards[n]||=card(stops[i].photos[n],stops[i].name)};
+ const polaroid=(x,c,cx,cy,s,rot)=>{x.save();x.translate(cx,cy);x.rotate(rot);x.scale(s/.75,s/.75);x.drawImage(c,-350,-375,700,770);x.restore()};
  // Étape sans photo : une pancarte
  const sign=(x,name,cy,s,rot)=>{x.save();x.translate(W/2,cy);x.scale(s,s);x.rotate(rot);font(x,104);const ls=wrap(x,name,800).slice(0,3),h=ls.length*112+90;x.fillStyle='#8a5a34';x.fillRect(-22,h/2-10,44,190);x.fillStyle='#fff';x.strokeStyle=SEA;x.lineWidth=10;rr(x,-450,-h/2,900,h,40);x.fill();x.stroke();x.fillStyle=SEA;x.textAlign='center';ls.forEach((l,i)=>x.fillText(l,0,(i-(ls.length-1)/2)*112+34));x.restore()};
  // La voiture, pour les grandes balades
@@ -56,7 +58,7 @@ export function film({path:P,stops,title,date,stats,car}){
   x.save();x.translate(300,y+4);x.rotate(-.035);x.fillStyle=YEL;rr(x,-190,-44,430,84,24);x.fill();x.fillStyle=SEA;font(x,58);x.textAlign='center';x.fillText('Le saviez-vous ?',25,18);x.restore();
   x.fillStyle='#10252e';x.textAlign='center';let z=63,ls;do{font(x,z);ls=wrap(x,text,W-210)}while(ls.length*z*1.1>205&&(z-=3)>30);ls.forEach((l,i)=>x.fillText(l,W/2,y+150+(i-(ls.length-1)/2)*z*1.1+z*.25));x.restore()}
  // Vue finale : les photos se posent autour de leur étape, sans se recouvrir
- const pics=stops.map((_,i)=>i).filter(i=>cards[i].length),OV=p=>[(p[0]-over.x)*over.s+W/2,(p[1]-over.y)*over.s+H*.59],spots=spread(pics.map(i=>OV(at(D[i]))),215,{x:15,y:470,w:W-30,h:1210});
+ const pics=stops.map((_,i)=>i).filter(i=>mini[i]),OV=p=>[(p[0]-over.x)*over.s+W/2,(p[1]-over.y)*over.s+H*.59],spots=spread(pics.map(i=>OV(at(D[i]))),TINY,{x:15,y:470,w:W-30,h:1210});
  function draw(x,t,k0=1){
   t=cl(t,0,T-.001);const{d,mx,my,st,loc,o,s,fx,fy,ay}=cam(t),X=a=>(a-fx)*s+W/2,Y=b=>(b-fy)*s+ay;
   x.setTransform(k0,0,0,k0,0,0);x.fillStyle='#dfeef2';x.fillRect(0,0,W,H);if(map)x.drawImage(map.img,X(map.x),Y(map.y),map.img.width*s,map.img.height*s);x.fillStyle='#fff8ec42';x.fillRect(0,0,W,H);
@@ -66,7 +68,7 @@ export function film({path:P,stops,title,date,stats,car}){
   if(d>1){line(0,d);x.strokeStyle='#fff';x.lineWidth=26;x.stroke();x.strokeStyle=RED;x.lineWidth=15;x.stroke()}
   stops.forEach((_,i)=>{const [a,b]=at(D[i]);badge(x,X(a),Y(b),t>=S(i)?30:24,i+1)});
   // mini-polaroids laissés sur la carte dans la vue finale
-  if(t>END)pics.forEach((i,n)=>{const k=back((t-END-.7-n*.16)/.4);if(k<=0)return;const [a,b]=at(D[i]),[px,py]=spots[n];x.strokeStyle=SEA;x.lineWidth=6;x.beginPath();x.moveTo(X(a),Y(b));x.lineTo(px,py);x.stroke();polaroid(x,cards[i][0],px,py,.235*k,[.09,-.08,.06,-.1,.07][i%5]);badge(x,X(a),Y(b),26,i+1)});
+  if(t>END)pics.forEach((i,n)=>{const k=back((t-END-.7-n*.16)/.4);if(k<=0)return;const [a,b]=at(D[i]),[px,py]=spots[n];x.strokeStyle=SEA;x.lineWidth=6;x.beginPath();x.moveTo(X(a),Y(b));x.lineTo(px,py);x.stroke();polaroid(x,mini[i],px,py,.235*TINY/215*k,[.09,-.08,.06,-.1,.07][i%5]);badge(x,X(a),Y(b),26,i+1)});
   // bonhomme
   const mv=st<0&&t>INTRO&&t<END,a2=at(Math.min(d+6,TOT)),a1=at(Math.max(0,d-6)),dir=a2[0]<a1[0]-1&&mv?-1:1;let py=Y(my),hop=0;
   if(t<1.7){const k=cl((t-.9)/.55);py=mix(-250,Y(my),k*k);if(k>=1)hop=Math.abs(Math.sin((t-1.45)*12))*30*Math.exp(-(t-1.45)*6)}
@@ -75,8 +77,8 @@ export function film({path:P,stops,title,date,stats,car}){
   // titre
   if(t<2.7){const k=back((t-.15)/.5),e=ease((t-2.3)/.4);if(k>0){x.save();x.translate(W/2,330-e*700);x.scale(k,k);x.rotate(-.03);x.shadowColor='#0005';x.shadowBlur=30;x.shadowOffsetY=12;x.fillStyle=SEA;rr(x,-440,-170,880,320,54);x.fill();x.shadowColor='transparent';x.textAlign='center';x.fillStyle='#fff';let f=150;font(x,f);while(x.measureText(title).width>800&&f>50)font(x,f-=4);x.fillText(title,0,10);x.fillStyle=YEL;font(x,66);x.fillText(date,0,100);x.restore()}}
   if(st>=0){const i=st,k=back((loc-.15)/.45),e=ease((loc-LEN[i]+.38)/.38),r=[-.05,.045,-.035,.05,-.045][i%5],wob=Math.sin(loc*14)*.05*Math.exp(-loc*3),q=stops[i];
-   if(k>0){if(cards[i].length)cards[i].slice(0,2).forEach((c,n)=>{const u=n?back((loc-SECOND[i])/.45):k;if(u>0)polaroid(x,c,mix(W/2+n*26,X(mx),e),mix(620+n*22,Y(my),e),u*(1-e*.97),(n?-r*1.6:r+wob)+(1-u)*.7)});else sign(x,q.name,560,k*(1-e),r+wob);
-    if(e<.05)badge(x,150,cards[i].length?190:360,64*k,i+1)}
+   if(k>0){if(q.photos.length){const get=deck(i),top=cl(Math.floor((loc-.15)/EACH[i]),0,q.photos.length-1);for(let n=Math.max(0,top-2);n<=top;n++){const u=n?back((loc-.15-n*EACH[i])/.45):k,z=n%3-(n?.5:0);if(u>0)polaroid(x,get(n),mix(W/2+z*26,X(mx),e),mix(620+z*18,Y(my),e),u*(1-e*.97),(n?r*[1,-1.6,.5][n%3]:r+wob)+(1-u)*.7)}}else sign(x,q.name,560,k*(1-e),r+wob);
+    if(e<.05)badge(x,150,q.photos.length?190:360,64*k,i+1)}
    if(q.fact&&e<.5)bubble(x,loc-1,q.fact,W/2,1478)}
   if(t>END){const k=back((t-END-.8)/.5);if(k>0){x.save();x.translate(W/2,250);x.scale(k,k);x.rotate(-.02);x.fillStyle=SEA;rr(x,-460,-150,920,310,54);x.fill();x.textAlign='center';x.fillStyle='#fff';font(x,112);x.fillText('Quelle balade !',0,-22);x.fillStyle=YEL;let f=72;font(x,f);while(x.measureText(stats).width>840)font(x,f-=2);x.fillText(stats,0,88);x.restore()}
    const u=t-END-.7;if(u>0)for(let i=0;i<110;i++){const a=(i*137.5)%360/57.3,v=500+(i*73)%900,cx=W/2+Math.cos(a)*v*.7*(1-Math.exp(-u*1.6)),cy=520-Math.abs(Math.sin(a))*v*.55*(1-Math.exp(-u*3))+u*u*190+u*(i%7)*25;x.save();x.translate(cx,cy);x.rotate(u*(3+i%5)+i);x.fillStyle=[RED,YEL,'#2f9e6e','#4aa8d8','#fff'][i%5];x.fillRect(-13,-8*Math.abs(Math.cos(u*6+i))-2,26,16*Math.abs(Math.cos(u*6+i))+4);x.restore()}

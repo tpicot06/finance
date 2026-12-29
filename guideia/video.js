@@ -96,7 +96,7 @@ async function live(film, canvas, sound, type, audio, progress, signal) {
 // audio : AudioContext créé pendant l'appui sur le bouton (exigé par l'iPhone)
 export async function record(film, audio, progress, signal) {
   const canvas = document.createElement('canvas'); canvas.width = VW; canvas.height = VH; const sound = music(film.T, film.events);
-  const base = /* sous 16 Mo, limite de WhatsApp */ { width: VW, height: VH, bitrate: Math.round(Math.min(2e6, 12.5e6 * 8 / film.T)), framerate: FPS }, vcfg = await canEncode(window.VideoEncoder, ['avc1.4d0028', 'avc1.42001f', 'vp09.00.31.08'].map(codec => ({ codec, ...base })));
+  const base = /* sous 16 Mo, limite de WhatsApp */ { width: VW, height: VH, bitrate: Math.round(Math.max(8e5, Math.min(2e6, 12.5e6 * 8 / film.T))), framerate: FPS }, vcfg = await canEncode(window.VideoEncoder, ['avc1.4d0028', 'avc1.42001f', 'vp09.00.31.08'].map(codec => ({ codec, ...base })));
   const sounds = l => canEncode(window.AudioEncoder, l.map(codec => ({ codec, sampleRate: RATE, numberOfChannels: 1, bitrate: 128000 }))), own = vcfg && await aacTrack(sound, signal).catch(e => { if (e.name === 'AbortError') throw e; console.warn('Son :', e.message); return null; }), aac = own ? null : await sounds(['mp4a.40.2']);
   const type = window.MediaRecorder && audio && HTMLCanvasElement.prototype.captureStream && ['video/mp4', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
   const ways = [vcfg && (own || aac) && (() => fast(film, canvas, sound, vcfg, aac, progress, signal, own)), type === 'video/mp4' && (() => live(film, canvas, sound, type, audio, progress, signal)),

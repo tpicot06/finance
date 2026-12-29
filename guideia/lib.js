@@ -230,6 +230,13 @@ export function smoothPath(p) {
   }
   return d;
 }
+// Choix des étapes du film. Courte : 7 étapes réparties sur toute la balade, 2 photos chacune. Complète : tout, dans la limite de 20 étapes et 80 photos
+export function filmPlan(steps, full) {
+  const placed = steps.filter(s => s.lat != null), pics = placed.filter(s => s.photos.length), even = (l, n) => l.length <= n ? l : Array.from({ length: n }, (_, i) => l[Math.round(i * (l.length - 1) / Math.max(1, n - 1))]);
+  const top = full ? 20 : 7, few = full ? 20 : 5, some = new Set(even(pics, top)); if (some.size < few) even(placed.filter(s => !s.photos.length), few - some.size).forEach(s => some.add(s));
+  const list = placed.filter(s => some.has(s)), count = m => list.reduce((n, s) => n + Math.min(m, s.photos.length), 0); let max = full ? Math.max(1, ...list.map(s => s.photos.length)) : 2; while (max > 1 && count(max) > 80) max--;
+  return { list, max, pics: count(max) };
+}
 // Chemin du film : trajet régulier passant par chaque étape. line : [[x, y]], stops : [{ x, y, late }] (late : ajoutée après coup)
 export function filmRoute(line, stops, snap = 40) {
   const src = line.length ? line : stops.map(s => [s.x, s.y]), p = [src[0]];
