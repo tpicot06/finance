@@ -13,7 +13,7 @@ function el(tag, props = {}, ...kids) {
 const toast = (msg, ms = 4500) => { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, ms); };
 
 /* ---------- Réglages ---------- */
-const DEF = { key: '', model: 'claude-opus-5-6', transport: 'pied', mode: 'libre', awake: true, auto: true, count: 20, voice: '', rate: 1, perso: [], wish: '', music: 'joyeuse', hero: 'chapeau', cost: 0, calls: 0 };
+const DEF = { key: '', model: 'claude-opus-5-6', transport: 'pied', mode: 'libre', awake: true, auto: true, count: 20, voice: '', rate: 1, perso: [], wish: '', music: 'joyeuse', hero: 'chapeau', face: '', cost: 0, calls: 0 };
 let cfg = { ...DEF };
 try { cfg = { ...DEF, ...JSON.parse(localStorage.getItem('guideia') || '{}') }; } catch {}
 const saveCfg = () => { try { localStorage.setItem('guideia', JSON.stringify(cfg)); } catch {} };
@@ -570,8 +570,8 @@ async function openTrip(t) {
     paintTune();
   } }), tuneFile = el('button', { type: 'button', onclick: () => pickTune.click() });
   const paintTune = () => { tuneFile.hidden = cfg.music !== 'perso'; tuneFile.textContent = ownMusic ? ownMusic.name : 'Choisir le fichier'; };
-  const choice = (id, k, opts) => el('select', { id, onchange: e => { cfg[k] = e.target.value; saveCfg(); tune.pause(); paintTune(); } }, ...opts.map(([v, x]) => el('option', { value: v, textContent: x, selected: cfg[k] === v })));
-  const filmOpts = el('div', {}, el('label', {}, 'Musique', choice('music', 'music', MUSICS)), el('div', { className: 'actions' }, hear, tuneFile, pickTune), !byCar(t) && el('label', {}, 'Personnage', choice('hero', 'hero', [['chapeau', 'Le promeneur au chapeau'], ['camera', 'Le voyageur qui se filme']]))); paintTune();
+  const choice = (id, k, opts) => el('select', { id, onchange: e => { cfg[k] = e.target.value; saveCfg(); tune.pause(); paintTune(); if ($('facebox')) $('facebox').hidden = cfg.hero !== 'papier'; } }, ...opts.map(([v, x]) => el('option', { value: v, textContent: x, selected: cfg[k] === v })));
+  const filmOpts = el('div', {}, el('label', {}, 'Musique', choice('music', 'music', MUSICS)), el('div', { className: 'actions' }, hear, tuneFile, pickTune), !byCar(t) && el('label', {}, 'Personnage', choice('hero', 'hero', [['chapeau', 'Le promeneur au chapeau'], ['camera', 'Le voyageur qui se filme'], ['papier', 'Le bonhomme en papier (photo)']])), !byCar(t) && faceBox()); paintTune();
   const about = same ? '' : ` Courte : ${shots[0].plan.list.length} étapes et ${shots[0].plan.pics} photos. Complète : ${shots[1].plan.list.length} étapes et ${shots[1].plan.pics} photos.`;
   const cardBox = el('div', { id: 'card' }, el('p', { className: 'wait', textContent: 'Je dessine votre carte souvenir…' }));
   const hour = x => new Date(x).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
@@ -667,6 +667,26 @@ async function filmTexts(t, list) {
   return out;
 }
 const halts = steps => (steps.all || steps).filter(s => s.lat != null); // le trajet se simplifie aussi aux étapes écartées
+// Photo qui sert de tête au bonhomme en papier : on la glisse et on l'agrandit pour bien cadrer le visage
+function faceBox() {
+  const S = 320, c = el('canvas', { width: S, height: S, id: 'face' }), x = c.getContext('2d'); let im = null, k = 1, ox = 0, oy = 0, drag = null;
+  const zoom = el('input', { type: 'range', min: 1, max: 5, step: 0.02, value: 1, oninput: () => { const z = zoom.value / k; k = +zoom.value; ox *= z; oy *= z; draw(); }, onchange: () => keep() });
+  const draw = () => { const b = S / Math.min(im.width, im.height) * k, w = im.width * b, h = im.height * b, mx = (w - S) / 2, my = (h - S) / 2; ox = Math.max(-mx, Math.min(mx, ox)); oy = Math.max(-my, Math.min(my, oy)); x.drawImage(im, S / 2 - w / 2 + ox, S / 2 - h / 2 + oy, w, h); };
+  const keep = () => { cfg.face = c.toDataURL('image/jpeg', 0.85); saveCfg(); };
+  c.onpointerdown = e => { if (im) { drag = [e.clientX, e.clientY]; c.setPointerCapture(e.pointerId); } };
+  c.onpointermove = e => { if (!drag) return; const r = S / c.clientWidth; ox += (e.clientX - drag[0]) * r; oy += (e.clientY - drag[1]) * r; drag = [e.clientX, e.clientY]; draw(); };
+  c.onpointerup = c.onpointercancel = () => { if (drag) { drag = null; keep(); } };
+  const tip = el('p', { className: 'src' }), size = el('label', {}, 'Taille du visage', zoom);
+  const pick = el('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async () => {
+    const f = pick.files[0]; pick.value = ''; if (!f) return;
+    try { const u = URL.createObjectURL(await readPhoto(f)); try { im = await loadImg(u); } finally { URL.revokeObjectURL(u); } k = 1; zoom.value = 1; ox = oy = 0; draw(); keep(); } catch { return toast('Cette photo ne peut pas être lue.'); }
+    paint();
+  } }), choose = el('button', { type: 'button', onclick: () => pick.click() }), drop = el('button', { type: 'button', textContent: 'Retirer', onclick: () => { cfg.face = ''; saveCfg(); im = null; paint(); } });
+  const paint = () => { choose.textContent = cfg.face ? 'Changer la photo' : 'Choisir une photo'; c.hidden = drop.hidden = !cfg.face; size.hidden = !im;
+    tip.textContent = im ? 'Glissez la photo pour centrer le visage.' : cfg.face ? 'Cette photo sert de tête au bonhomme.' : 'Prenez une photo de face. Elle reste sur ce téléphone et n’apparaît que dans vos vidéos.'; };
+  if (cfg.face) loadImg(cfg.face).then(i => { if (!im) x.drawImage(i, 0, 0, S, S); }).catch(() => {});
+  paint(); return el('div', { id: 'facebox', hidden: cfg.hero !== 'papier' }, c, size, tip, el('div', { className: 'actions' }, choose, drop, pick));
+}
 const byCar = t => t.by ? t.by === 'voiture' : trackLen(t) > 15000;
 async function tripFilm(t, steps, { list, max }) {
   const { film, W, H } = await import('./film.js'), placed = steps.filter(s => s.lat != null); if (!placed.length) throw new Error('Il faut au moins une étape sur la carte pour faire un film.');
@@ -677,7 +697,7 @@ async function tripFilm(t, steps, { list, max }) {
   const stops = [];
   for (const h of at) { const s = list[h.n], x = texts[h.n + 1], photos = []; for (const p of s.photos.slice(0, max)) photos.push(await loadImg(await shrink(p.blob, 560, true))); const name = x?.title || s.title; stops.push({ at: h.at, name: clip(GENERIC.test(name) || name === 'En chemin' ? 'Sur la route' : name, 44), fact: x?.fact || '', photos }); }
   const km = trackLen(t), pics = steps.reduce((n, s) => n + s.photos.length, 0), when = day(t.start), many = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
-  const f = film({ path, stops, title: t.title, date: when[0].toUpperCase() + when.slice(1), stats: [km > 50 && fmtDist(km), many(placed.length, 'étape'), pics && many(pics, 'photo')].filter(Boolean).join(' · '), car: byCar(t), hero: cfg.hero });
+  const f = film({ path, stops, title: t.title, date: when[0].toUpperCase() + when.slice(1), stats: [km > 50 && fmtDist(km), many(placed.length, 'étape'), pics && many(pics, 'photo')].filter(Boolean).join(' · '), car: byCar(t), hero: cfg.hero, face: cfg.hero === 'papier' && cfg.face ? await loadImg(cfg.face).catch(() => null) : null });
   // carte : seulement les tuiles que la caméra traverse
   const need = new Map(), n = 2 ** z; for (const [a, b, c, d] of f.views) for (let i = Math.floor(a / 256); i * 256 < c; i++) for (let j = Math.max(0, Math.floor(b / 256)); j * 256 < d && j < n; j++) need.set(i + '/' + j, [i, j]);
   const k = [...need.values()], x0 = Math.min(...k.map(q => q[0])), y0 = Math.min(...k.map(q => q[1])), c = el('canvas', { width: (Math.max(...k.map(q => q[0])) - x0 + 1) * 256, height: (Math.max(...k.map(q => q[1])) - y0 + 1) * 256 }), x = c.getContext('2d');

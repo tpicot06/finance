@@ -90,3 +90,4 @@ summary.more{color:var(--mute)}
 @font-face{font-family:"Patrick Hand";src:url(vendor/patrick-hand.woff2)}
 #film video{display:block;width:100%;max-height:62dvh;margin:8px 0;border-radius:14px;background:#000}
 .journal .off>*{opacity:.5}.journal .off .skip{opacity:1}.journal .off .strip img{height:80px}.journal .skip{margin-left:12px}
+#face{display:block;width:160px;height:160px;margin:10px auto;border:6px solid #fff;box-shadow:0 3px 12px #0005;transform:rotate(-2deg);touch-action:none}#face[hidden],#facebox [hidden]{display:none}#facebox input[type=range]{width:100%;min-height:44px}

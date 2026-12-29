@@ -4,7 +4,7 @@ import { spread } from './lib.js';
 export const W=1080,H=1920;
 const SEA='#0d3b4f',RED='#e4572e',YEL='#ffc83d',CREAM='#fff8ec';
 const cl=(v,a=0,b=1)=>Math.min(b,Math.max(a,v)),mix=(a,b,k)=>a+(b-a)*k,ease=k=>(k=cl(k))*k*(3-2*k),back=k=>{k=cl(k);const c=1.9;return 1+(c+1)*(k-1)**3+c*(k-1)**2};
-export function film({path:P,stops,title,date,stats,car,hero}){
+export function film({path:P,stops,title,date,stats,car,hero,face}){
  const INTRO=2.8,WALK=1.7,OUT=4.4,N=stops.length,X0=[INTRO],// la bulle arrive après 1 s, puis on laisse le temps de la lire à voix basse
   LEN=stops.map(s=>Math.max(s.photos.length>1?.7+1.7*s.photos.length:3,s.fact?3+Math.max(1.5,s.fact.length/13):0)),EACH=LEN.map((l,i)=>(l-.55)/Math.max(1,stops[i].photos.length)),TINY=stops.length>9?155:215;
  for(let i=1;i<N;i++)X0.push(X0[i-1]+LEN[i-1]+WALK);
@@ -50,6 +50,28 @@ export function film({path:P,stops,title,date,stats,car,hero}){
   x.fillStyle='#2f9e6e';x.beginPath();x.arc(3,-139,27,Math.PI*1.02,Math.PI*1.98);x.fill();limb('#2f9e6e',7,[[24,-141],[42,-138]]);
   const h=Math.sin(t*4)*3;limb('#d8452b',13,[[6,-94],[24,-92]]);limb('#f6c39b',10,[[24,-92],[52,-104+h]]);limb('#333',5,[[52,-100+h],[64,-122+h]]); // bras, perche
   x.save();x.translate(68,-130+h);x.rotate(-.12);x.fillStyle='#22303a';rr(x,-14,-13,32,26,6);x.fill();x.fillStyle='#8fd0ea';x.beginPath();x.arc(-13,0,8,0,7);x.fill();x.strokeStyle='#22303a';x.lineWidth=3;x.stroke();if(Math.sin(t*7)>-.2){x.fillStyle='#ff3b30';x.beginPath();x.arc(10,-6,4,0,7);x.fill()}x.restore();x.restore()}
+ // Le bonhomme en papier découpé : membres en bâtons, photo en guise de tête, mouvement saccadé (10 poses par seconde)
+ function paper(x,px,py,s,t,moving,dir,hop){
+  const q=Math.floor(t*10)/10,a=q*Math.PI*2*1.25,c=moving?Math.sin(a):.3,sway=moving?Math.sin(a)*.09:Math.sin(Math.floor(t*4)/4*3)*.03,bob=moving?Math.abs(Math.cos(a))*7:0,INK='#22303a';
+  x.save();x.translate(px,py);x.scale(s*1.16,s*1.16);x.fillStyle='#0004';x.beginPath();x.ellipse(0,0,34-hop*.1,9,0,0,7);x.fill();x.translate(0,-hop);x.scale(dir,1);x.lineCap=x.lineJoin='round';
+  const line=(w,...p)=>{const go=(col,W,d)=>{x.strokeStyle=col;x.lineWidth=W;x.beginPath();p.forEach(([u,v],i)=>i?x.lineTo(u+d,v+d):x.moveTo(u+d,v+d));x.stroke()};go('#0003',w,3);go('#fff',w+5,0);go(INK,w,0)};
+  // jambes raides, en ciseaux : chaque pied se lève en revenant vers l'avant
+  const leg=(k,up)=>{const g=k*.62,L=47-up*9,fx=Math.sin(g)*L,fy=-52+Math.cos(g)*L;line(5,[k*3,-52-bob*.5],[fx,fy],[fx+10,fy-1])};
+  leg(-c,moving?Math.max(0,-Math.cos(a)):0);leg(c,moving?Math.max(0,Math.cos(a)):0);
+  x.translate(0,-50-bob);x.rotate(sway);
+  line(5,[-14,-38],[-24-c*7,-22],[-20-c*14,-7]); // bras arrière
+  x.fillStyle='#0003';rr(x,-33,-41,20,34,5);x.fill();x.fillStyle='#e07b39';x.strokeStyle=INK;x.lineWidth=3.5;rr(x,-36,-44,20,34,5);x.fill();x.stroke();line(3,[-34,-27],[-19,-27]); // sac à dos
+  // marinière découpée de travers
+  const body=()=>{x.beginPath();x.moveTo(-19,-46);x.lineTo(18,-49);x.lineTo(21,1);x.lineTo(-17,4);x.closePath()};
+  x.save();x.translate(3,4);x.fillStyle='#0003';body();x.fill();x.restore();x.fillStyle='#fffdf5';body();x.fill();x.save();body();x.clip();x.strokeStyle='#2b6ca3';x.lineWidth=5;for(let i=0;i<5;i++){x.beginPath();x.moveTo(-24,-39+i*10);x.lineTo(26,-42+i*10);x.stroke()}x.restore();x.strokeStyle=INK;x.lineWidth=3.5;body();x.stroke();
+  line(5,[15,-39],[27+c*5,-27],[42+c*3,-37]); // bras avant, carte à la main
+  x.save();x.translate(47+c*3,-42);x.rotate(.12-sway*2);x.fillStyle='#fff';x.strokeStyle=INK;x.lineWidth=2.5;for(const i of[-1,0,1]){x.fillStyle=i?'#d9efcf':'#bfe3ef';x.beginPath();x.moveTo(i*10-5,-11+(i?0:3));x.lineTo(i*10+5,-11+(i?3:0));x.lineTo(i*10+5,11+(i?3:0));x.lineTo(i*10-5,11+(i?0:3));x.closePath();x.fill();x.stroke()}x.fillStyle=RED;x.beginPath();x.arc(1,-1,3.5,0,7);x.fill();x.restore();
+  // tête : elle penche à l'opposé du corps, avec un temps de retard
+  line(5,[0,-47],[0,-56]);x.translate(0,-54);x.rotate((moving?-Math.sin(a-.7)*.2:-sway*1.5)+.04);
+  x.fillStyle='#0004';x.fillRect(-30,-66,68,70);x.fillStyle='#fff';x.fillRect(-35,-70,70,70);x.save();x.beginPath();x.rect(-31,-66,62,62);x.clip();
+  if(face){x.translate(0,-35);x.scale(dir,1);x.drawImage(face,-31,-31,62,62)}
+  else{x.fillStyle='#cfe8f0';x.fillRect(-31,-66,62,62);x.fillStyle='#f6c39b';x.beginPath();x.arc(0,-33,21,0,7);x.fill();x.fillStyle='#5a3b22';x.beginPath();x.arc(0,-39,22,Math.PI*.97,Math.PI*2.03);x.fill();x.fillStyle=INK;for(const e of[-7,9]){x.beginPath();x.arc(e,-33,2.8,0,7);x.fill()}x.strokeStyle='#8d3b2c';x.lineWidth=3;x.beginPath();x.arc(1,-27,9,.2,2.9);x.stroke()}
+  x.restore();x.restore()}
  // Polaroids dessinés une seule fois : les ombres coûtent cher sur un téléphone
  const card=(im,name)=>{const c=document.createElement('canvas');c.width=700;c.height=770;const x=c.getContext('2d');x.scale(.75,.75);x.translate(467,500);
   x.shadowColor='#0007';x.shadowBlur=30;x.shadowOffsetY=12;x.fillStyle='#fff';rr(x,-400,-440,800,900,14);x.fill();x.shadowColor='transparent';x.drawImage(im,-360,-400,720,720);
@@ -87,7 +109,7 @@ export function film({path:P,stops,title,date,stats,car,hero}){
   const mv=st<0&&t>INTRO&&t<END,a2=at(Math.min(d+6,TOT)),a1=at(Math.max(0,d-6)),dir=a2[0]<a1[0]-1&&mv?-1:1;let py=Y(my),hop=0;
   if(t<1.7){const k=cl((t-.9)/.55);py=mix(-250,Y(my),k*k);if(k>=1)hop=Math.abs(Math.sin((t-1.45)*12))*30*Math.exp(-(t-1.45)*6)}
   if(st>=0)hop=Math.abs(Math.sin(loc*9))*26*(1-ease((loc-.2)/.9));if(t>END+1)hop=Math.abs(Math.sin((t-END)*8))*34;
-  (car?auto:hero==='camera'?vlogger:walker)(x,X(mx),py-(t>END?0:8),mix(1.55,1.15,o),t,mv,dir,hop);
+  (car?auto:hero==='papier'?paper:hero==='camera'?vlogger:walker)(x,X(mx),py-(t>END?0:8),mix(1.55,1.15,o),t,mv,dir,hop);
   // titre
   if(t<2.7){const k=back((t-.15)/.5),e=ease((t-2.3)/.4);if(k>0){x.save();x.translate(W/2,330-e*700);x.scale(k,k);x.rotate(-.03);x.shadowColor='#0005';x.shadowBlur=30;x.shadowOffsetY=12;x.fillStyle=SEA;rr(x,-440,-170,880,320,54);x.fill();x.shadowColor='transparent';x.textAlign='center';x.fillStyle='#fff';let f=150;font(x,f);while(x.measureText(title).width>800&&f>50)font(x,f-=4);x.fillText(title,0,10);x.fillStyle=YEL;font(x,66);x.fillText(date,0,100);x.restore()}}
   if(st>=0){const i=st,k=back((loc-.15)/.45),e=ease((loc-LEN[i]+.38)/.38),r=[-.05,.045,-.035,.05,-.045][i%5],wob=Math.sin(loc*14)*.05*Math.exp(-loc*3),q=stops[i];
