@@ -65,4 +65,9 @@ assert.deepEqual(shorten('Un début. Une suite.\nL’info insolite : un trésor.
 const { buildPage } = await import('./souvenir.js');
 const page = buildPage({ title: '<b>x', sub: '', intro: '', map: 'data:,', path: '', W: 10, H: 10, steps: [{ title: '"><script>', hour: '', text: '<img>', fun: '', photos: [], thumb: '', anchor: [1, 1], spot: [1, 1], size: 2 }] });
 assert(!/<script|<b>x|<p><img>/.test(page), 'textes échappés'); assert(page.includes('href="#etape-1"') && page.includes('id="etape-1"'));
+const { pack, unpack } = await import('./backup.js');
+const saved = pack({ cfg: { key: 'sk-secret', cost: 1, count: 20 }, trips: [{ id: 1, title: 'Été', track: [], visits: [], photos: [7, 8] }], guides: [{ id: 'g', text: 'x' }], photos: [{ id: 7, blob: new Blob(['abc'], { type: 'image/jpeg' }) }, { id: 8, blob: new Blob(['de'], { type: 'image/jpeg' }) }] });
+assert(!(await saved.text()).includes('sk-secret'), 'clé absente de la sauvegarde');
+const again = await unpack(saved); assert.equal(await again.photos[0].blob.text() + await again.photos[1].blob.text(), 'abcde'); assert.equal(again.trips[0].title, 'Été'); assert.deepEqual(again.settings, { count: 20 });
+await assert.rejects(unpack(saved.slice(0, saved.size - 1)), /incomplet/); await assert.rejects(unpack(new Blob(['bonjour'])), /pas une sauvegarde/);
 console.log('ok');

@@ -728,6 +728,40 @@ async function tripCard(t, steps) {
   return new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.9));
 }
 
+/* ---------- Sauvegarde ---------- */
+async function shareFile(file) {
+  try { if (navigator.canShare?.({ files: [file] })) return await navigator.share({ files: [file] }); } catch (e) { if (e.name === 'AbortError') return; }
+  const u = URL.createObjectURL(file), a = el('a', { href: u, download: file.name }); a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); toast('Fichier enregistré dans vos téléchargements.');
+}
+function backupBox() {
+  const many = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`, info = el('p', { className: 'src', id: 'backup-info', textContent: 'Un seul fichier avec vos visites, vos photos, vos récits et vos réglages. Votre clé Claude n’y est pas : il faudra la recoller.' });
+  let file = null;
+  const save = el('button', { className: 'main', id: 'backup', textContent: 'Préparer la sauvegarde', onclick: async () => {
+    if (file) return shareFile(file); // second toucher : iPhone n'ouvre le partage que juste après un geste
+    save.disabled = true;
+    try {
+      await saveTrip(true); const [trips, photos, guides] = await Promise.all(['trips', 'photos', 'guides'].map(all)), { pack } = await import('./backup.js');
+      file = new File([pack({ cfg, trips, photos, guides })], `GuideIA-sauvegarde-${new Date().toLocaleDateString('fr-CA')}.guideia`, { type: 'application/octet-stream' });
+      info.textContent = `Prêt : ${many(trips.length, 'visite')}, ${many(photos.length, 'photo')}, ${Math.max(0.1, file.size / 1e6).toFixed(1).replace('.', ',')} Mo. Choisissez « Enregistrer dans Fichiers ».`; save.textContent = 'Enregistrer le fichier';
+    } catch { toast('La sauvegarde n’a pas pu être préparée.'); }
+    save.disabled = false;
+  } });
+  const pick = el('input', { type: 'file', hidden: true, id: 'restore-file', onchange: async () => {
+    const f = pick.files[0]; pick.value = ''; if (!f) return; load.disabled = true;
+    try {
+      const d = await (await import('./backup.js')).unpack(f), had = { trips: new Set((await all('trips')).map(x => x.id)), photos: new Set((await all('photos')).map(x => x.id)), guides: new Set((await all('guides')).map(x => x.id)) }; let n = 0;
+      // photos d'abord : une visite n'arrive jamais sans les siennes. Rien de ce qui est déjà là n'est remplacé
+      for (const k of ['photos', 'guides', 'trips']) for (const x of d[k]) if (!had[k].has(x.id)) { if (k === 'photos') x.blob = new Blob([await x.blob.arrayBuffer()], { type: x.blob.type }); await put(k, x); if (k === 'trips') n++; }
+      if (Array.isArray(d.settings.perso)) d.settings.perso = [...cfg.perso, ...d.settings.perso.filter(x => !cfg.perso.some(y => y.id === x.id))].slice(0, 12);
+      if (!MODELS[d.settings.model]) delete d.settings.model;
+      for (const k in DEF) if (k in d.settings && typeof d.settings[k] === typeof DEF[k] && Array.isArray(d.settings[k]) === Array.isArray(DEF[k])) cfg[k] = d.settings[k];
+      saveCfg(); segUi(); renderSettings(); toast(n ? `${many(n, 'visite')} de retour dans le carnet.` : 'Tout était déjà là.', 6000);
+    } catch (e) { toast(e.name === 'QuotaExceededError' ? 'Stockage du téléphone plein : tout n’a pas pu être repris.' : e.message || 'La sauvegarde n’a pas pu être reprise.', 7000); }
+    load.disabled = false;
+  } }), load = el('button', { type: 'button', textContent: 'Reprendre une sauvegarde', onclick: () => trip ? toast('Terminez d’abord la visite en cours.') : pick.click() });
+  return el('div', {}, el('h2', { textContent: 'Sauvegarde' }), info, save, el('div', { className: 'actions' }, load, pick));
+}
+
 /* ---------- Réglages ---------- */
 $('btn-settings').onclick = renderSettings;
 function renderSettings() {
@@ -752,6 +786,7 @@ function renderSettings() {
     } }),
     el('label', {}, 'Modèle', sel('model', 'model', Object.entries(MODELS).map(([k, v]) => [k, v[0]]))),
     el('p', { className: 'src' }, 'La clé se crée sur ', el('a', { href: 'https://platform.claude.com/settings/keys', target: '_blank', rel: 'noopener', textContent: 'platform.claude.com' }), '. Elle est facturée à l’usage, à part de l’abonnement Claude : fixez-y un plafond de dépense. Elle reste sur ce téléphone et ne part que vers Claude, comme votre position et les photos que vous lui montrez.'),
+    backupBox(),
     el('p', { className: 'src', textContent: `Sur ce téléphone : ${cfg.calls} récits, environ ${cfg.cost.toFixed(2).replace('.', ',')} $.` }));
 }
 
